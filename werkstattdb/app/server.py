@@ -110,6 +110,23 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(raw)
             return
+        static_files = {
+            '/styles.css': ('styles.css', 'text/css; charset=utf-8'),
+            '/app.js': ('app.js', 'application/javascript; charset=utf-8'),
+            '/sw.js': ('sw.js', 'application/javascript; charset=utf-8'),
+        }
+        if path in static_files:
+            filename, content_type = static_files[path]
+            raw = (STATIC / filename).read_bytes()
+            self.send_response(200)
+            self.send_header('Content-Type', content_type)
+            if path == '/sw.js':
+                self.send_header('Service-Worker-Allowed', './')
+                self.send_header('Cache-Control', 'no-cache')
+            self.send_header('Content-Length', str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
         if path == '/api/health':
             self.send_json({'ok': True})
             return
