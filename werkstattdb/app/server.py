@@ -153,7 +153,7 @@ class Handler(BaseHTTPRequestHandler):
                     FROM item_locations il JOIN items i ON i.id=il.item_id
                     WHERE il.location_id=? AND il.quantity != 0 ORDER BY i.name""", (loc_id,)).fetchall()
                 self.send_json({'location': full, 'items': [dict(x) for x in items]}); return
-            location_match = re.fullmatch(r'/api/locations/(\\d+)', path)
+            location_match = re.fullmatch(r'/api/locations/(\d+)', path)
             if location_match:
                 loc_id = int(location_match.group(1))
                 loc = db.execute('SELECT * FROM locations WHERE id=?', (loc_id,)).fetchone()
