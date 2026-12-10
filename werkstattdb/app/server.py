@@ -483,4 +483,10 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self,fmt,*args): print('WerkstattDB:',fmt%args,flush=True)
 
 if __name__=='__main__':
-    init_db(); ThreadingHTTPServer(('0.0.0.0',8099),Handler).serve_forever()
+    init_db()
+    from assist_readonly import start_assist
+    try:
+        start_assist(DB_PATH)
+    except (OSError, ValueError) as exc:
+        print('Assist konnte nicht gestartet werden:', type(exc).__name__, flush=True)
+    ThreadingHTTPServer(('0.0.0.0',8099),Handler).serve_forever()
