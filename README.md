@@ -1,12 +1,20 @@
 # HA WerkstattDB
 
-Home-Assistant-Add-on zur Verwaltung von Werkzeugen, Materialien, Lagerorten und Werkstattbestand.
+Home-Assistant-App zur Verwaltung von Werkzeugen, Materialien, Lagerorten und Werkstattbestand.
 
-> Entwicklungsstand: frühe Projektinitialisierung. Noch nicht produktiv einsetzen.
+> **Entwicklungsstand: früher Prototyp – nicht produktiv einsetzen.** Noch nicht auf einer realen HAOS-Installation validiert.
+
+## Erste Schritte
+
+Die App läuft auf Home Assistant OS und wird über das Home-Assistant-App-Repository installiert:
+
+`https://github.com/coeka/ha-werkstattdb`
+
+Die Installations- und Testanleitung steht in [werkstattdb/DOCS.md](werkstattdb/DOCS.md).
 
 ## Geplante Funktionen
 
-- Werkzeuge, Verbrauchsmaterialien und Hersteller verwalten
+- Werkzeuge, Verbrauchsmaterialien, Hersteller und Lieferanten verwalten
 - Hierarchische Lagerorte und Bestände je Lagerort
 - Bestandsbewegungen, Ausleihe und Wartung
 - QR-Codes und druckbare Etiketten
@@ -14,10 +22,14 @@ Home-Assistant-Add-on zur Verwaltung von Werkzeugen, Materialien, Lagerorten und
 - Lokale SQLite-Datenbank mit geprüften Backups
 - Home Assistant Assist-Anbindung
 
+## Native Updatefunktion
+
+Updates werden über den Home-Assistant-Supervisor bereitgestellt. Bei jeder Veröffentlichung wird die Versionsnummer in `werkstattdb/config.yaml` erhöht. Home Assistant zeigt anschließend ein verfügbares App-Update an. Details: [Dokumentation](werkstattdb/DOCS.md#native-home-assistant-updates).
+
 ## Zielplattform
 
 Home Assistant OS. Einzelbenutzerbetrieb, Online-Weboberfläche/PWA. Bild-/KI-Erkennung ist zunächst nicht Bestandteil.
 
 ## Sicherheit und Status
 
-Diese Repository-Initialisierung ist noch kein fertiges oder auf HAOS getestetes Add-on. Vor einem produktiven Einsatz sind Implementierung, Authentifizierung, Backup-Wiederherstellung und HAOS-Installation zu testen.
+Die aktuelle Prototypversion benötigt vor produktivem Einsatz unter anderem eine Prüfung von Ingress/Zugriffsschutz, HAOS-Build, Datenbankmigrationen sowie Backup und Wiederherstellung. Für erste Tests nur Testdaten verwenden.
