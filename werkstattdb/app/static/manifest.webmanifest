@@ -1,20 +1,16 @@
 {
-  "name": "HA WerkstattDB",
+  "id": "./",
+  "name": "WerkstattDB – Werkstatt & Lager",
   "short_name": "WerkstattDB",
-  "description": "Werkstattinventar und Lagerverwaltung",
-  "lang": "de",
+  "description": "Artikel und Bestände in deiner Werkstatt verwalten.",
+  "lang": "de-DE",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "any",
-  "background_color": "#f3f5f6",
-  "theme_color": "#263238",
+  "orientation": "portrait",
+  "background_color": "#f4f7f5",
+  "theme_color": "#172b2a",
   "icons": [
-    {
-      "src": "icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
-    }
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
   ]
 }
