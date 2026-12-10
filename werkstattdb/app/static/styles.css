@@ -84,3 +84,7 @@ textarea{width:100%;min-height:74px;border:1px solid #dfe6e2;border-radius:10px;
 #voice-commit{width:100%;margin-top:14px}
 #voice-start,#voice-stop{width:100%}
 #voice-stop:disabled{opacity:.45}
+
+
+.voice-new-warning{margin:8px 0;padding:9px 10px;border-left:3px solid #b7791f;background:#fff7e8;color:#80520e;border-radius:6px;font-size:11px;line-height:1.45}
+.voice-entry select:focus,.voice-entry input:focus{outline:2px solid #9ac9b5;outline-offset:1px}
