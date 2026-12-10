@@ -1,94 +1,44 @@
 <!doctype html>
-<html lang="de">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#172b2a">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="WerkstattDB">
-  <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css">
-  <title>WerkstattDB</title>
-</head>
-<body>
-  <header class="topbar">
-    <div class="brand"><span class="brand-icon">W</span><div><strong>WerkstattDB</strong><small>Werkstatt & Lager</small></div></div>
-    <button id="scan-open" class="scan-open" type="button" aria-label="QR-Code scannen">⌗ Scannen</button><span id="connection" class="connection"><i></i> Verbinde …</span>
-  </header>
-
-  <main>
-    <section class="welcome">
-      <p class="eyebrow">WERKSTATTÜBERSICHT</p>
-      <h1>Alles im Blick.</h1>
-      <p>Finde Artikel und verwalte deine Bestände.</p>
-    </section>
-
-    <section class="stats" aria-label="Bestandsübersicht">
-      <article class="stat"><span>Artikel</span><strong id="stat-items">–</strong></article>
-      <article class="stat"><span>Hersteller</span><strong id="stat-makers">–</strong></article>
-      <article class="stat"><span>Lagerorte</span><strong id="stat-locations">–</strong></article>
-    </section>
-
-    <nav class="tabs" aria-label="Hauptnavigation">
-      <button class="tab active" data-view="items">Artikel</button>
-      <button class="tab" data-view="stock">Bestand buchen</button>
-      <button class="tab" data-view="locations">Lagerorte</button>
-    </nav>
-
-    <section id="view-items" class="view active">
-      <div class="section-heading"><div><p class="eyebrow">INVENTAR</p><h2>Artikel finden</h2></div><button id="refresh" class="icon-button" aria-label="Aktualisieren" title="Aktualisieren">↻</button></div>
-      <div class="search-wrap"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Name, Hersteller oder Teilenummer …" autocomplete="off"><button id="voice" class="voice-button" aria-label="Sprachsuche starten" title="Sprachsuche">🎙</button></div>
-      <p id="voice-status" class="hint" aria-live="polite"></p>
-      <div id="item-list" class="item-list"><div class="empty">Lade Inventar …</div></div>
-    </section>
-
-    <section id="view-stock" class="view">
-      <div class="section-heading"><div><p class="eyebrow">LAGERBEWEGUNG</p><h2>Bestand buchen</h2></div></div>
-      <form id="stock-form" class="panel">
-        <label for="stock-item">Artikel</label><select id="stock-item" required></select>
-        <div class="current-stock">Aktueller Gesamtbestand <strong id="current-stock">–</strong></div>
-        <label for="stock-location">Lagerort</label><select id="stock-location" required></select>
-        <label for="stock-delta">Menge</label><input id="stock-delta" type="number" step="0.01" min="0.01" inputmode="decimal" placeholder="z. B. 5" required>
-        <div class="segmented"><button type="button" class="segment selected" data-direction="in">＋ Zugang</button><button type="button" class="segment" data-direction="out">− Entnahme</button></div>
-        <label for="stock-reason">Grund <span class="optional">optional</span></label><input id="stock-reason" type="text" placeholder="z. B. Einkauf oder Verbrauch">
-        <button class="primary-button" type="submit">Buchung prüfen</button>
-        <p id="stock-message" class="form-message" role="status"></p>
-      </form>
-    </section>
-
-    <section id="view-locations" class="view">
-      <div class="section-heading"><div><p class="eyebrow">LAGERSTRUKTUR</p><h2>Alle Lagerorte</h2></div></div>
-      <div id="location-list" class="panel location-list"><div class="empty">Lade Lagerorte …</div></div><div class="section-heading" style="margin-top:22px"><div><p class="eyebrow">BESCHRIFTUNG</p><h2>QR-Etiketten</h2></div><button id="print-all-qrs" class="icon-button" aria-label="Alle QR-Etiketten drucken" title="Alle QR-Etiketten drucken">⎙</button></div><p class="hint">Jeder Lagerort erhält einen dauerhaften Code. QR-Etiketten können ausgedruckt und am Regal, Schrank oder Behälter angebracht werden.</p><div id="location-qrs" class="qr-grid"></div><section id="location-detail" class="panel location-detail" hidden><div class="location-detail-head"><h3 id="location-detail-title"></h3><button id="location-book" class="primary-button" type="button">Bestand buchen</button></div><div id="location-detail-items"></div></section>
-    </section>
-  </main>
-
-  <nav class="bottom-nav" aria-label="Navigation">
-    <button class="bottom-link active" data-view="items"><span>⌕</span>Artikel</button>
-    <button class="bottom-link" data-view="stock"><span>⇄</span>Buchen</button>
-    <button class="bottom-link" data-view="locations"><span>▤</span>Lagerorte</button>
-  </nav>
-
-  <dialog id="confirm-dialog" class="confirm-dialog">
-    <form method="dialog" class="dialog-card">
-      <p class="eyebrow">BUCHUNG BESTÄTIGEN</p><h2>Ist das korrekt?</h2>
-      <p id="confirm-copy"></p>
-      <div class="dialog-actions"><button value="cancel" class="secondary-button">Abbrechen</button><button id="confirm-submit" value="confirm" class="primary-button">Jetzt buchen</button></div>
-    </form>
-  </dialog>
-  <dialog id="scan-dialog" class="scan-dialog">
-    <div class="scan-card">
-      <div class="scan-heading"><div><p class="eyebrow">LAGERORT ERKENNEN</p><h2>QR-Code scannen</h2></div><button id="scan-close" class="icon-button" type="button" aria-label="Schließen">×</button></div>
-      <p class="hint">Richte die Kamera auf das WerkstattDB-Etikett. Der erkannte Lagerort wird automatisch geöffnet.</p>
-      <div id="qr-reader" class="qr-reader"></div>
-      <p id="scan-status" class="scan-status" role="status" aria-live="polite">Kamera wird vorbereitet …</p>
-      <div class="manual-scan"><label for="scan-token">Alternativ QR-Kennung eingeben</label><div><input id="scan-token" type="text" placeholder="WDB-LOC-…" autocomplete="off" autocapitalize="characters"><button id="scan-manual-submit" class="primary-button" type="button">Öffnen</button></div></div>
-    </div>
-  </dialog>
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="./html5-qrcode.min.js" defer></script>
-  <script src="./app.js" defer></script>
-</body>
-</html>
+<html lang="de"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#172b2a"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="WerkstattDB">
+<link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon.svg"><link rel="stylesheet" href="./styles.css">
+<title>WerkstattDB</title></head><body>
+<header class="topbar"><div class="brand"><span class="brand-icon">W</span><div><strong>WerkstattDB</strong><small>Werkstatt & Lager</small></div></div><button id="scan-open" class="scan-open">⌗ Scannen</button><span id="connection" class="connection"><i></i> Verbinde …</span></header>
+<main>
+<section class="welcome"><p class="eyebrow">WERKSTATTÜBERSICHT</p><h1>Alles im Blick.</h1><p>Artikel, Lagerorte und Bestände verwalten.</p></section>
+<section class="stats"><article class="stat"><span>Artikel</span><strong id="stat-items">–</strong></article><article class="stat"><span>Hersteller</span><strong id="stat-makers">–</strong></article><article class="stat"><span>Lagerorte</span><strong id="stat-locations">–</strong></article></section>
+<nav class="tabs"><button class="tab active" data-view="items">Artikel</button><button class="tab" data-view="stock">Bestand</button><button class="tab" data-view="locations">Lagerorte</button><button class="tab" data-view="settings">Einstellungen</button></nav>
+<section id="view-items" class="view active">
+<div class="section-heading"><div><p class="eyebrow">INVENTAR</p><h2>Artikel</h2></div><button id="new-item" class="primary-button">＋ Artikel</button></div>
+<div class="search-wrap"><span>⌕</span><input id="search" type="search" placeholder="Name, Hersteller, Modell …" autocomplete="off"><button id="voice" class="voice-button" title="Sprachsuche">🎙</button></div><p id="voice-status" class="hint"></p>
+<div id="item-list" class="item-list"><div class="empty">Lade Inventar …</div></div>
+<div class="section-heading subheading"><div><p class="eyebrow">STAMMDATEN</p><h2>Hersteller & Kategorien</h2></div></div>
+<div class="panel compact-panel"><form id="maker-form" class="inline-form"><input id="maker-name" placeholder="Neuer Hersteller" required><button class="secondary-button">＋</button></form><div id="maker-list" class="chip-list"></div><form id="category-form" class="inline-form"><input id="category-name" placeholder="Neue Kategorie" required><button class="secondary-button">＋</button></form><div id="category-list" class="chip-list"></div></div>
+</section>
+<section id="view-stock" class="view">
+<div class="section-heading"><div><p class="eyebrow">LAGERBEWEGUNG</p><h2>Bestand buchen</h2></div></div>
+<form id="stock-form" class="panel"><label for="stock-item">Artikel</label><select id="stock-item" required></select><div class="current-stock">Gesamtbestand <strong id="current-stock">–</strong></div><label for="stock-location">Lagerort</label><select id="stock-location" required></select><label for="stock-delta">Menge</label><input id="stock-delta" type="number" step="0.01" min="0.01" placeholder="Menge" required><div class="segmented"><button type="button" class="segment selected" data-direction="in">＋ Zugang</button><button type="button" class="segment" data-direction="out">− Entnahme</button></div><label for="stock-reason">Grund</label><input id="stock-reason" placeholder="Einkauf, Verbrauch …"><button class="primary-button">Buchung prüfen</button><p id="stock-message" class="form-message"></p></form>
+<div class="section-heading subheading"><div><p class="eyebrow">UMBUCHEN</p><h2>Zwischen Lagerorten</h2></div></div>
+<form id="transfer-form" class="panel"><label for="transfer-item">Artikel</label><select id="transfer-item" required></select><label for="transfer-from">Von Lagerort</label><select id="transfer-from" required></select><label for="transfer-to">Nach Lagerort</label><select id="transfer-to" required></select><label for="transfer-qty">Menge</label><input id="transfer-qty" type="number" min="0.01" step="0.01" required><label for="transfer-reason">Grund</label><input id="transfer-reason" placeholder="Optional"><button class="primary-button">Umbuchung durchführen</button><p id="transfer-message" class="form-message"></p></form>
+<div class="section-heading subheading"><div><p class="eyebrow">BEWEGUNGEN</p><h2>Letzte Buchungen</h2></div></div><div id="movement-list" class="panel"></div>
+</section>
+<section id="view-locations" class="view">
+<div class="section-heading"><div><p class="eyebrow">LAGERSTRUKTUR</p><h2>Lagerorte</h2></div><button id="new-location" class="primary-button">＋ Lagerort</button></div>
+<div id="location-list" class="panel location-list"></div>
+<div class="section-heading subheading"><div><p class="eyebrow">BESCHRIFTUNG</p><h2>QR-Etiketten</h2></div><button id="print-all-qrs" class="icon-button">⎙</button></div><p class="hint">QR und NFC verwenden dieselbe dauerhafte Lagerortkennung. Die Kennung kann in einen NFC-Tag geschrieben werden.</p><div id="location-qrs" class="qr-grid"></div>
+<section id="location-detail" class="panel location-detail" hidden><div class="location-detail-head"><h3 id="location-detail-title"></h3><div><button id="location-edit" class="small-action">Bearbeiten</button><button id="location-book" class="primary-button">Buchen</button></div></div><div id="location-detail-items"></div></section>
+</section>
+<section id="view-settings" class="view"><div class="section-heading"><div><p class="eyebrow">VERBINDUNGEN</p><h2>Nextcloud</h2></div></div>
+<form id="nextcloud-form" class="panel"><p class="hint">WebDAV-Zugangsdaten werden lokal in der WerkstattDB-Datenbank gespeichert. Die aktive SQLite-Datenbank selbst wird nicht synchronisiert.</p><label for="nc-url">Nextcloud-Adresse</label><input id="nc-url" type="url" placeholder="https://cloud.example.de" required><label for="nc-user">Benutzername</label><input id="nc-user" autocomplete="username" required><label for="nc-password">App-Passwort</label><input id="nc-password" type="password" autocomplete="new-password" placeholder="Leer lassen, um gespeichertes Passwort zu behalten"><label for="nc-folder">Zielordner</label><input id="nc-folder" value="WerkstattDB" required><div class="dialog-actions"><button class="secondary-button" type="button" id="nc-test">Verbindung testen</button><button class="primary-button">Speichern</button></div><p id="nc-message" class="form-message"></p></form>
+<div class="section-heading subheading"><div><p class="eyebrow">LIEFERANTEN</p><h2>Lieferanten verwalten</h2></div></div><form id="supplier-form" class="panel"><label for="supplier-name">Name</label><input id="supplier-name" required><label for="supplier-email">E-Mail</label><input id="supplier-email" type="email"><label for="supplier-phone">Telefon</label><input id="supplier-phone"><label for="supplier-web">Website</label><input id="supplier-web" type="url"><button class="primary-button">Lieferant anlegen</button></form><div id="supplier-list" class="chip-list"></div>
+</section>
+</main>
+<nav class="bottom-nav"><button class="bottom-link active" data-view="items"><span>⌕</span>Artikel</button><button class="bottom-link" data-view="stock"><span>⇄</span>Buchen</button><button class="bottom-link" data-view="locations"><span>⌂</span>Lagerorte</button></nav>
+<dialog id="edit-dialog" class="scan-dialog"><form id="item-form" class="scan-card"><div class="scan-heading"><h2 id="item-dialog-title">Artikel</h2><button type="button" id="item-close" class="icon-button">×</button></div><input id="item-id" type="hidden"><label for="item-name">Bezeichnung *</label><input id="item-name" required><label for="item-type">Typ</label><select id="item-type"><option>Werkzeug</option><option>Elektrowerkzeug</option><option>Verbrauchsmaterial</option><option>Material</option><option>Maschine</option><option>Sonstiges</option></select><label for="item-maker">Hersteller</label><select id="item-maker"></select><label for="item-supplier">Lieferant</label><select id="item-supplier"></select><label for="item-category">Kategorie</label><select id="item-category"></select><label for="item-model">Modell</label><input id="item-model"><label for="item-serial">Seriennummer</label><input id="item-serial"><label for="item-part">Hersteller-/Artikelnummer</label><input id="item-part"><label for="item-unit">Einheit</label><input id="item-unit" value="Stück"><label for="item-min">Mindestbestand</label><input id="item-min" type="number" min="0" step="0.01" value="0"><label for="item-condition">Zustand</label><select id="item-condition"><option>Gut</option><option>Neu</option><option>Gebraucht</option><option>Defekt</option><option>In Reparatur</option><option>Ausgemustert</option></select><label for="item-description">Beschreibung / Notizen</label><textarea id="item-description" rows="3"></textarea><label for="item-photo">Foto</label><input id="item-photo" type="file" accept="image/*" capture="environment"><img id="item-photo-preview" class="photo-preview" hidden alt="Artikelbild"><button class="primary-button">Speichern</button><button type="button" id="item-delete" class="danger-button" hidden>Artikel löschen</button><p id="item-message" class="form-message"></p></form></dialog>
+<dialog id="location-dialog" class="scan-dialog"><form id="location-form" class="scan-card"><div class="scan-heading"><h2 id="location-dialog-title">Lagerort</h2><button type="button" id="location-close" class="icon-button">×</button></div><input id="location-id" type="hidden"><label for="location-name">Name *</label><input id="location-name" required><label for="location-parent">Übergeordneter Lagerort</label><select id="location-parent"></select><label for="location-desc">Beschreibung</label><textarea id="location-desc" rows="2"></textarea><label for="location-nfc">NFC-Kennung (UID oder NDEF-Text)</label><input id="location-nfc" placeholder="Optional"><p class="hint">iOS Safari unterstützt kein allgemeines Web-NFC. Die Kennung wird gespeichert und kann später mit HA-App oder kompatiblem Lesegerät verwendet werden.</p><button class="primary-button">Speichern</button><button type="button" id="location-delete" class="danger-button" hidden>Lagerort löschen</button><p id="location-message" class="form-message"></p></form></dialog>
+<dialog id="detail-dialog" class="scan-dialog"><div class="scan-card"><div class="scan-heading"><h2 id="detail-title">Artikeldetails</h2><button id="detail-close" class="icon-button">×</button></div><div id="detail-content"></div></div></dialog>
+<dialog id="scan-dialog" class="scan-dialog"><div class="scan-card"><div class="scan-heading"><h2>QR / NFC-Kennung</h2><button id="scan-close" class="icon-button">×</button></div><p class="hint">QR-Code scannen oder eine gespeicherte Kennung eingeben.</p><div id="qr-reader" class="qr-reader"></div><p id="scan-status" class="scan-status"></p><div class="manual-scan"><label for="scan-token">Kennung manuell eingeben</label><div><input id="scan-token" placeholder="WDB-LOC-…"><button id="scan-manual-submit" class="secondary-button">Öffnen</button></div></div></div></dialog>
+<dialog id="confirm-dialog" class="confirm-dialog"><div class="dialog-card"><p class="eyebrow">BUCHUNG BESTÄTIGEN</p><h2>Bestand ändern?</h2><p id="confirm-copy"></p><div class="dialog-actions"><button class="secondary-button" value="cancel" formmethod="dialog">Abbrechen</button><button class="primary-button" id="confirm-stock" value="confirm" formmethod="dialog">Bestätigen</button></div></div></dialog>
+<div id="toast" class="toast" role="status"></div>
+<script defer src="./html5-qrcode.min.js"></script><script defer src="./app.js"></script></body></html>
