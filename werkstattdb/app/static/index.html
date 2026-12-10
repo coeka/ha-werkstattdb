@@ -16,7 +16,7 @@
 <body>
   <header class="topbar">
     <div class="brand"><span class="brand-icon">W</span><div><strong>WerkstattDB</strong><small>Werkstatt & Lager</small></div></div>
-    <span id="connection" class="connection"><i></i> Verbinde …</span>
+    <button id="scan-open" class="scan-open" type="button" aria-label="QR-Code scannen">⌗ Scannen</button><span id="connection" class="connection"><i></i> Verbinde …</span>
   </header>
 
   <main>
@@ -78,7 +78,17 @@
       <div class="dialog-actions"><button value="cancel" class="secondary-button">Abbrechen</button><button id="confirm-submit" value="confirm" class="primary-button">Jetzt buchen</button></div>
     </form>
   </dialog>
+  <dialog id="scan-dialog" class="scan-dialog">
+    <div class="scan-card">
+      <div class="scan-heading"><div><p class="eyebrow">LAGERORT ERKENNEN</p><h2>QR-Code scannen</h2></div><button id="scan-close" class="icon-button" type="button" aria-label="Schließen">×</button></div>
+      <p class="hint">Richte die Kamera auf das WerkstattDB-Etikett. Der erkannte Lagerort wird automatisch geöffnet.</p>
+      <div id="qr-reader" class="qr-reader"></div>
+      <p id="scan-status" class="scan-status" role="status" aria-live="polite">Kamera wird vorbereitet …</p>
+      <div class="manual-scan"><label for="scan-token">Alternativ QR-Kennung eingeben</label><div><input id="scan-token" type="text" placeholder="WDB-LOC-…" autocomplete="off" autocapitalize="characters"><button id="scan-manual-submit" class="primary-button" type="button">Öffnen</button></div></div>
+    </div>
+  </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
   <script src="./app.js" defer></script>
 </body>
 </html>
