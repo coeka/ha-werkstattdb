@@ -1,5 +1,12 @@
 # Änderungsprotokoll
 
+## 0.3.2
+- Unbekannte Artikel werden in der Sprachvorschau deutlich als Neuanlage markiert.
+- Neuanlagen müssen ausdrücklich ausgewählt werden; bestehende Artikel werden vor versehentlichen Dubletten geschützt.
+- Hersteller können bei neuen Artikeln aus dem gesprochenen Text erkannt und zugeordnet werden.
+- Mengenparser berücksichtigt Zahlen in Verbindung mit Einheiten und Dezimal-Kommas/Punkten, damit Modellnummern wie M6 nicht versehentlich als Menge gelesen werden.
+
+
 ## 0.3.1
 - Lokale Offline-Spracherkennung mit Whisper.cpp ergänzt; kein Cloud-Abo und keine externe KI-API.
 - Das Whisper-Modell wird einmalig in den persistenten Add-on-Konfigurationsordner geladen; Aufnahmen werden temporär im Arbeitsspeicher verarbeitet und gelöscht.
