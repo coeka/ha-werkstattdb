@@ -114,6 +114,7 @@ class Handler(BaseHTTPRequestHandler):
             '/styles.css': ('styles.css', 'text/css; charset=utf-8'),
             '/app.js': ('app.js', 'application/javascript; charset=utf-8'),
             '/sw.js': ('sw.js', 'application/javascript; charset=utf-8'),
+            '/html5-qrcode.min.js': ('html5-qrcode.min.js', 'application/javascript; charset=utf-8'),
         }
         if path in static_files:
             filename, content_type = static_files[path]
