@@ -303,7 +303,9 @@ class Handler(BaseHTTPRequestHandler):
                             item=db.execute('SELECT id,unit FROM items WHERE id=?',(item_id,)).fetchone()
                             if not item: raise ValueError('Ein ausgewählter Artikel existiert nicht mehr.')
                         else:
+                            if entry.get('create_new') is not True: raise ValueError('Unbekannter Artikel: Bitte die Neuanlage ausdrücklich auswählen.')
                             if not name: raise ValueError('Name für einen neuen Artikel fehlt.')
+                            if db.execute('SELECT 1 FROM items WHERE lower(name)=lower(?)',(name,)).fetchone(): raise ValueError('Der Artikel „'+name+'“ existiert bereits. Bitte den vorhandenen Artikel auswählen.')
                             cur=db.execute("INSERT INTO items(name,item_type,unit,description) VALUES(?,?,?,?)",(name,'Verbrauchsmaterial',str(entry.get('unit') or 'Stück'),'Über Spracheingabe angelegt.'))
                             item_id=cur.lastrowid
                             item={'id':item_id,'unit':str(entry.get('unit') or 'Stück')}
