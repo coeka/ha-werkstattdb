@@ -88,8 +88,10 @@ function renderVoiceAdminPreview(result){
   }
   if(locations.length){
     html+='<h3>Neue Lagerorte – Hierarchie ('+locations.length+')</h3><p class="hint">Die Reihenfolge bildet den Lagerortpfad von oben nach unten. Beispiel: Werkstatt › Schrank 2 › Fach 4. Du kannst den übergeordneten Lagerort hier ändern.</p>';
-    const opts='<option value="">Oberster Lagerort (kein übergeordneter Ort)</option>'+state.locations.map(x=>'<option value="id:'+x.id+'">'+esc(x.full_path)+'</option>').join('')+locations.map(x=>'<option value="key:'+x.key+'">'+esc(x.full_path)+' (neu)</option>').join('');
-    html+=locations.map((x,i)=>'<article class="voice-entry" data-voice-location-entry="'+i+'" data-location-key="'+esc(x.key)+'"><label>Lagerortname</label><input data-voice-location-name value="'+esc(x.name)+'"><label>Übergeordneter Lagerort</label><select data-voice-location-parent>'+opts+'</select><small class="hint">Erkannter Pfad: '+esc(x.full_path)+'</small></article>').join('');
+    html+=locations.map((x,i)=>{
+      const opts='<option value="">Oberster Lagerort (kein übergeordneter Ort)</option>'+state.locations.map(y=>'<option value="id:'+y.id+'">'+esc(y.full_path)+'</option>').join('')+locations.slice(0,i).map(y=>'<option value="key:'+y.key+'">'+esc(y.full_path)+' (neu)</option>').join('');
+      return '<article class="voice-entry" data-voice-location-entry="'+i+'" data-location-key="'+esc(x.key)+'"><label>Lagerortname</label><input data-voice-location-name value="'+esc(x.name)+'"><label>Übergeordneter Lagerort</label><select data-voice-location-parent>'+opts+'</select><small class="hint">Erkannter Pfad: '+esc(x.full_path)+'</small></article>';
+    }).join('');
   }
   if(!html) return;
   $('voice-preview').insertAdjacentHTML('beforeend','<section class="voice-admin-preview"><h3>Neue Stammdaten</h3>'+html+'</section>');
