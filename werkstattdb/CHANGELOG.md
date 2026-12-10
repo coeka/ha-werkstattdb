@@ -1,5 +1,12 @@
 # Änderungsprotokoll
 
+## 0.1.3
+- Lagerort-Auswahllisten zeigen den vollständigen hierarchischen Pfad.
+- Hersteller können umbenannt und Website/Notizen bearbeitet werden.
+- Artikelstammdaten können bearbeitet werden.
+- Bestandsbewegungen werden protokolliert und angezeigt.
+- Erste iPhone-installierbare Web-App-Metadaten und App-Symbol ergänzt.
+
 ## 0.1.1
 - Native Home-Assistant-App-Updates über die Supervisor-Versionierung dokumentiert.
 - Installations- und Funktionstest-Anleitung ergänzt.
