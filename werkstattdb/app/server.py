@@ -49,7 +49,7 @@ def init_db():
 
 def body(h):
     n=int(h.headers.get('Content-Length','0'))
-    if n>15_000_000: raise ValueError('Anfrage ist zu groß (maximal 15 MB).')
+    if n>18_000_000: raise ValueError('Anfrage ist zu groß (maximal 15 MB).')
     raw=h.rfile.read(n) if n else b'{}'
     ct=h.headers.get('Content-Type','')
     if 'application/json' in ct: return json.loads(raw or b'{}')
@@ -245,7 +245,7 @@ def voice_preview(db, transcript):
                     if not name: raise ValueError('Lagerortname fehlt.')
                     if parent and not db.execute('SELECT 1 FROM locations WHERE id=?',(parent,)).fetchone(): raise ValueError('Übergeordneter Lagerort existiert nicht.')
                     token='WDB-LOC-'+uuid.uuid4().hex
-                    cur=db.execute('INSERT INTO locations(name,parent_id,description,notes,qr_token,nfc_uid) VALUES(?,?,?,?,?,?)',(name,parent,data.get('description',''),data.get('notes',''),token,data.get('nfc_uid','').strip()))
+                    cur=db.execute('INSERT INTO locations(name,parent_id,description,notes,qr_token,nfc_uid,photo) VALUES(?,?,?,?,?,?,?)',(name,parent,data.get('description',''),data.get('notes',''),token,data.get('nfc_uid','').strip(),data.get('photo','')))
                     return self.send_json({'id':cur.lastrowid,'qr_token':token},201)
                 if path in ('/api/manufacturers','/api/suppliers','/api/categories'):
                     if not str(data.get('name','')).strip(): raise ValueError('Name fehlt.')
@@ -274,6 +274,9 @@ def voice_preview(db, transcript):
                     db.execute('INSERT INTO stock_movements(item_id,location_id,delta,reason) VALUES(?,?,?,?)',(iid,src,-amount,reason+' → '+str(dst)))
                     db.execute('INSERT INTO stock_movements(item_id,location_id,delta,reason) VALUES(?,?,?,?)',(iid,dst,amount,reason+' ← '+str(src)))
                     return self.send_json({'ok':True},201)
+                if path=='/api/nextcloud/test':
+                    dav_request('PROPFIND','',b'', 'application/xml')
+                    return self.send_json({'ok':True,'message':'Nextcloud WebDAV erreichbar.'})
                 if path=='/api/settings':
                     for key in ('nextcloud_url','nextcloud_user','nextcloud_password','nextcloud_folder'):
                         if key in data: db.execute('INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,str(data[key]).strip()))
@@ -316,7 +319,7 @@ def voice_preview(db, transcript):
                 if m:
                     lid=int(m.group(1)); parent=d.get('parent_id') or None
                     if parent==lid: raise ValueError('Ein Lagerort kann nicht sein eigener übergeordneter Ort sein.')
-                    descendants=set(); changed=True
+                    descendants={lid}; changed=True
                     while changed:
                         changed=False
                         for r in db.execute('SELECT id,parent_id FROM locations'):
