@@ -141,7 +141,7 @@ def voice_preview(db, transcript):
     locations=loc_rows(db)
     items=[dict(x) for x in db.execute('SELECT id,name,unit FROM items ORDER BY name')]
     manufacturers=[dict(x) for x in db.execute('SELECT id,name FROM manufacturers ORDER BY name')]
-    segments=[x.strip(' ,') for x in re.split(r'[;.!?]+|(?=\bartikel\s+(?:eins|zwei|drei|vier|fünf|1|2|3|4|5)\b)',transcript,flags=re.I) if x.strip(' ,')]
+    segments=[x.strip(' ,') for x in re.split(r'[;!?]+|(?<=\.)\s+|(?=\bartikel\s+(?:eins|zwei|drei|vier|fünf|1|2|3|4|5)\b)',transcript,flags=re.I) if x.strip(' ,')]
     if len(segments)>5: raise ValueError('Bitte höchstens fünf Artikel pro Aufnahme sprechen. Erkannt wurden '+str(len(segments))+'.')
     if not segments: raise ValueError('Es wurde kein verständlicher Text erkannt.')
     words={'ein':1,'eine':1,'einen':1,'zwei':2,'drei':3,'vier':4,'fünf':5,'sechs':6,'sieben':7,'acht':8,'neun':9,'zehn':10}
@@ -149,7 +149,8 @@ def voice_preview(db, transcript):
     for segment in segments:
         segment=re.sub(r'^artikel\s+(?:eins|zwei|drei|vier|fünf|1|2|3|4|5)\s*[:,-]?\s*','',segment,flags=re.I)
         low=segment.casefold()
-        qty_match=re.search(r'(?<![\\w])([0-9]+(?:[,.][0-9]+)?|ein|eine|einen|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn)\\s*(?:stück|stk|packungen?|pakete?|rollen?|meter|m|liter|l|kg|gramm|g|paar|sätze?)(?![\\w])',low)
+        qty_match=re.search(r'(?<![\w])([0-9]+(?:[,.][0-9]+)?|ein|eine|einen|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn)\s*(?:stück|stk|packungen?|pakete?|rollen?|meter|m|liter|l|kg|gramm|g|paar|sätze?)(?![\w])',low)
+        if not qty_match: qty_match=re.search(r'(?<![\w])([0-9]+(?:[,.][0-9]+)?|ein|eine|einen|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn)(?![\w])',low)
         if not qty_match: qty_match=re.search(r'(?<![\\w])([0-9]+(?:[,.][0-9]+)?|ein|eine|einen|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn)(?![\\w])',low)
         quantity=None
         if qty_match:
