@@ -237,8 +237,8 @@ def voice_preview(db, transcript):
             with connect() as db:
                 if path=='/api/items':
                     if not str(data.get('name','')).strip(): raise ValueError('Artikelname fehlt.')
-                    cur=db.execute("""INSERT INTO items(name,item_type,manufacturer_id,supplier_id,category_id,model,serial_number,part_number,unit,description,condition,min_stock) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
-                      (data['name'].strip(),data.get('item_type','Werkzeug'),data.get('manufacturer_id') or None,data.get('supplier_id') or None,data.get('category_id') or None,data.get('model',''),data.get('serial_number',''),data.get('part_number',''),data.get('unit','Stück'),data.get('description',''),data.get('condition','Gut'),max(0,float(data.get('min_stock',0)))))
+                    cur=db.execute("""INSERT INTO items(name,item_type,manufacturer_id,supplier_id,category_id,model,serial_number,part_number,unit,description,condition,min_stock,photo) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                      (data['name'].strip(),data.get('item_type','Werkzeug'),data.get('manufacturer_id') or None,data.get('supplier_id') or None,data.get('category_id') or None,data.get('model',''),data.get('serial_number',''),data.get('part_number',''),data.get('unit','Stück'),data.get('description',''),data.get('condition','Gut'),max(0,float(data.get('min_stock',0))),data.get('photo','')))
                     return self.send_json({'id':cur.lastrowid},201)
                 if path=='/api/locations':
                     name=str(data.get('name','')).strip(); parent=data.get('parent_id') or None
@@ -281,8 +281,6 @@ def voice_preview(db, transcript):
                     for key in ('nextcloud_url','nextcloud_user','nextcloud_password','nextcloud_folder'):
                         if key in data: db.execute('INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,str(data[key]).strip()))
                     return self.send_json({'ok':True})
-                if path=='/api/nextcloud/test':
-                    ensure_dav_folder(''); return self.send_json({'ok':True,'message':'Nextcloud WebDAV erreichbar.'})
                 if path=='/api/nextcloud/document':
                     iid=int(data['item_id']); item=db.execute('SELECT name,manufacturer_id FROM items WHERE id=?',(iid,)).fetchone()
                     if not item: raise ValueError('Artikel nicht gefunden.')
