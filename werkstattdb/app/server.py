@@ -89,7 +89,85 @@ def ensure_dav_folder(path):
         except ValueError as e:
             if 'HTTP 405' not in str(e) and 'HTTP 409' not in str(e): raise
 
-class Handler(BaseHTTPRequestHandler):
+
+VOICE_MODEL=DATA/'vosk-model-small-de-0.15'
+_voice_model=None
+
+def get_voice_model():
+    global _voice_model
+    if _voice_model is not None: return _voice_model
+    try:
+        from vosk import Model
+    except ImportError:
+        raise ValueError('Die lokale Spracherkennung ist in diesem Add-on-Image noch nicht installiert. Bitte das Add-on aktualisieren und neu bauen.')
+    if not (VOICE_MODEL/'am').exists():
+        import zipfile
+        archive=DATA/'vosk-model-small-de-0.15.zip'
+        url='https://alphacephei.com/vosk/models/vosk-model-small-de-0.15.zip'
+        print('WerkstattDB: Lade deutsches Offline-Sprachmodell einmalig herunter …',flush=True)
+        req=Request(url,headers={'User-Agent':'WerkstattDB/0.1.6'})
+        with urlopen(req,timeout=180) as response, open(archive,'wb') as target:
+            while True:
+                chunk=response.read(1024*1024)
+                if not chunk: break
+                target.write(chunk)
+        with zipfile.ZipFile(archive) as z:
+            for member in z.namelist():
+                if member.startswith('vosk-model-small-de-0.15/') and '..' not in Path(member).parts:
+                    z.extract(member,DATA)
+        archive.unlink(missing_ok=True)
+    if not (VOICE_MODEL/'am').exists(): raise ValueError('Das deutsche Sprachmodell konnte nicht vollständig installiert werden.')
+    from vosk import Model
+    _voice_model=Model(str(VOICE_MODEL))
+    return _voice_model
+
+def transcribe_wav(raw):
+    import wave
+    if len(raw)>8_000_000: raise ValueError('Die Sprachaufnahme ist zu groß (maximal 8 MB).')
+    try:
+        with wave.open(BytesIO(raw),'rb') as wav:
+            if wav.getnchannels()!=1 or wav.getsampwidth()!=2 or wav.getframerate()!=16000 or wav.getcomptype()!='NONE':
+                raise ValueError('Audioformat ungültig. Bitte Aufnahme erneut starten.')
+            frames=wav.readframes(wav.getnframes())
+    except (wave.Error,EOFError) as e:
+        raise ValueError('Die Audioaufnahme konnte nicht gelesen werden.') from e
+    from vosk import KaldiRecognizer
+    rec=KaldiRecognizer(get_voice_model(),16000)
+    rec.SetWords(False)
+    rec.AcceptWaveform(frames)
+    result=json.loads(rec.FinalResult())
+    return str(result.get('text','')).strip()
+
+def voice_preview(db, transcript):
+    locations=loc_rows(db)
+    items=[dict(x) for x in db.execute('SELECT id,name,unit FROM items ORDER BY name')]
+    segments=[x.strip(' ,') for x in re.split(r'[;.!?]+|(?=\\bartikel\\s+(?:eins|zwei|drei|vier|fünf|1|2|3|4|5)\\b)',transcript,flags=re.I) if x.strip(' ,')]
+    if len(segments)>5: raise ValueError('Bitte höchstens fünf Artikel pro Aufnahme sprechen. Erkannt wurden '+str(len(segments))+'.')
+    if not segments: raise ValueError('Es wurde kein verständlicher Text erkannt.')
+    words={'ein':1,'eine':1,'einen':1,'zwei':2,'drei':3,'vier':4,'fünf':5,'sechs':6,'sieben':7,'acht':8,'neun':9,'zehn':10}
+    out=[]
+    for segment in segments:
+        low=segment.casefold()
+        qty_match=re.search(r'(?<![\\w])([0-9]+(?:[,.][0-9]+)?|ein|eine|einen|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn)(?![\\w])',low)
+        quantity=None
+        if qty_match:
+            token=qty_match.group(1); quantity=float(token.replace(',','.')) if token[0].isdigit() else float(words[token])
+        unit_match=re.search(r'\\b(stück|stk|packungen?|pakete?|rollen?|meter|m|liter|l|kg|gramm|g|paar|sätze?)\\b',low)
+        unit=(unit_match.group(1) if unit_match else 'Stück')
+        unit={'stk':'Stück','stück':'Stück','packung':'Packung','packungen':'Packung','paket':'Paket','pakete':'Paket','rollen':'Rolle','rolle':'Rolle','meter':'m','m':'m','liter':'l','l':'l','kg':'kg','gramm':'g','g':'g','paar':'Paar','satz':'Satz','sätze':'Satz'}.get(unit,unit)
+        direction='out' if re.search(r'\\b(entnahme|entnehmen|verbrauch|raus|ausbuchen)\\b',low) else ('in' if re.search(r'\\b(zugang|zugangsbuchung|einlagern|auffüllen|auffuellen|rein|buchen)\\b',low) else '')
+        location=next((x for x in sorted(locations,key=lambda a:len(a['full_path']),reverse=True) if x['full_path'].casefold() in low or x['name'].casefold() in low),None)
+        matched=next((x for x in sorted(items,key=lambda a:len(a['name']),reverse=True) if x['name'].casefold() in low),None)
+        cleaned=segment
+        if qty_match: cleaned=cleaned[:qty_match.start()]+' '+cleaned[qty_match.end():]
+        cleaned=re.sub(r'\\b(stück|stk|packungen?|pakete?|rollen?|meter|liter|kg|gramm|paar|sätze?|zugang|zugangsbuchung|einlagern|auffüllen|auffuellen|entnahme|entnehmen|verbrauch|raus|ausbuchen|rein|buchen|im|in|am|aus|von|für|fuer|artikel|nummer|eins|zwei|drei|vier|fünf|1|2|3|4|5)\\b',' ',cleaned,flags=re.I)
+        if location: cleaned=re.sub(re.escape(location['full_path']), ' ', cleaned, flags=re.I); cleaned=re.sub(re.escape(location['name']), ' ', cleaned, flags=re.I)
+        cleaned=re.sub(r'\\s+',' ',cleaned).strip(' ,.-')
+        name=matched['name'] if matched else cleaned
+        out.append({'source':segment,'item_id':matched['id'] if matched else None,'item_name':name,'new_item':not bool(matched),'quantity':quantity,'unit':matched['unit'] if matched else unit,'direction':direction,'location_id':location['id'] if location else None,'location_name':location['full_path'] if location else '', 'needs_review':not (name and quantity and direction and location)})
+    return out
+
+\nclass Handler(BaseHTTPRequestHandler):
     def send_json(self,data,status=200):
         raw=json.dumps(data,ensure_ascii=False).encode()
         self.send_response(status); self.send_header('Content-Type','application/json; charset=utf-8'); self.send_header('Cache-Control','no-store'); self.send_header('Content-Length',str(len(raw))); self.end_headers(); self.wfile.write(raw)
