@@ -3,9 +3,14 @@
 import json
 import re
 import sqlite3
+import uuid
+from io import BytesIO
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs
+
+import qrcode
+from qrcode.image.svg import SvgPathImage
 
 DATA = Path('/config')
 DATA.mkdir(parents=True, exist_ok=True)
@@ -29,7 +34,7 @@ def init_db():
         );
         CREATE TABLE IF NOT EXISTS locations (
           id INTEGER PRIMARY KEY, name TEXT NOT NULL, parent_id INTEGER REFERENCES locations(id) ON DELETE SET NULL,
-          description TEXT DEFAULT '', notes TEXT DEFAULT ''
+          description TEXT DEFAULT '', notes TEXT DEFAULT '', qr_token TEXT UNIQUE
         );
         CREATE TABLE IF NOT EXISTS items (
           id INTEGER PRIMARY KEY, name TEXT NOT NULL, item_type TEXT NOT NULL DEFAULT 'Werkzeug',
@@ -49,6 +54,12 @@ def init_db():
           delta REAL NOT NULL, reason TEXT DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
         """)
+        # Datenbankmigration für bereits vorhandene Installationen ab 0.1.3.
+        columns = {row['name'] for row in db.execute('PRAGMA table_info(locations)')}
+        if 'qr_token' not in columns:
+            db.execute('ALTER TABLE locations ADD COLUMN qr_token TEXT')
+        for row in db.execute('SELECT id FROM locations WHERE qr_token IS NULL OR qr_token = ""').fetchall():
+            db.execute('UPDATE locations SET qr_token=? WHERE id=?', ('WDB-LOC-' + uuid.uuid4().hex, row['id']))
 
 
 def body(handler):
@@ -83,52 +94,34 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
+    def send_bytes(self, raw, content_type, status=200):
+        self.send_response(status)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Content-Length', str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
     def do_GET(self):
         path = urlparse(self.path).path
         if path in ('/', '/index.html'):
-            raw = (STATIC / 'index.html').read_bytes()
-            self.send_response(200)
-            self.send_header('Content-Type', 'text/html; charset=utf-8')
-            self.send_header('Cache-Control', 'no-store')
-            self.send_header('Content-Length', str(len(raw)))
-            self.end_headers()
-            self.wfile.write(raw)
-            return
+            self.send_bytes((STATIC / 'index.html').read_bytes(), 'text/html; charset=utf-8'); return
         if path == '/manifest.webmanifest':
-            raw = (STATIC / 'manifest.webmanifest').read_bytes()
-            self.send_response(200)
-            self.send_header('Content-Type', 'application/manifest+json')
-            self.send_header('Content-Length', str(len(raw)))
-            self.end_headers()
-            self.wfile.write(raw)
-            return
+            self.send_bytes((STATIC / 'manifest.webmanifest').read_bytes(), 'application/manifest+json'); return
         if path == '/icon.svg':
-            raw = (STATIC / 'icon.svg').read_bytes()
-            self.send_response(200)
-            self.send_header('Content-Type', 'image/svg+xml')
-            self.send_header('Content-Length', str(len(raw)))
-            self.end_headers()
-            self.wfile.write(raw)
-            return
-        static_files = {
-            '/styles.css': ('styles.css', 'text/css; charset=utf-8'),
-            '/app.js': ('app.js', 'application/javascript; charset=utf-8'),
-            '/sw.js': ('sw.js', 'application/javascript; charset=utf-8'),
-        }
-        if path in static_files:
-            filename, content_type = static_files[path]
-            raw = (STATIC / filename).read_bytes()
-            self.send_response(200)
-            self.send_header('Content-Type', content_type)
-            if path == '/sw.js':
-                self.send_header('Service-Worker-Allowed', './')
-                self.send_header('Cache-Control', 'no-cache')
-            self.send_header('Content-Length', str(len(raw)))
-            self.end_headers()
-            self.wfile.write(raw)
-            return
+            self.send_bytes((STATIC / 'icon.svg').read_bytes(), 'image/svg+xml'); return
         if path == '/api/health':
-            self.send_json({'ok': True})
+            self.send_json({'ok': True}); return
+        qr_match = re.fullmatch(r'/api/locations/(\d+)/qr\.svg', path)
+        if qr_match:
+            with connect() as db:
+                location = db.execute('SELECT qr_token FROM locations WHERE id=?', (int(qr_match.group(1)),)).fetchone()
+            if not location:
+                self.send_json({'error': 'Lagerort nicht gefunden'}, 404); return
+            image = qrcode.make(location['qr_token'], image_factory=SvgPathImage, box_size=8, border=3)
+            output = BytesIO()
+            image.save(output)
+            self.send_bytes(output.getvalue(), 'image/svg+xml; charset=utf-8')
             return
         with connect() as db:
             if path == '/api/items':
@@ -138,6 +131,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json([dict(r) for r in rows]); return
             if path == '/api/locations':
                 self.send_json(location_rows(db)); return
+            location_match = re.fullmatch(r'/api/locations/(\d+)', path)
+            if location_match:
+                loc_id = int(location_match.group(1))
+                loc = db.execute('SELECT * FROM locations WHERE id=?', (loc_id,)).fetchone()
+                if not loc:
+                    self.send_json({'error': 'Lagerort nicht gefunden'}, 404); return
+                items = db.execute("""SELECT i.id, i.name, i.item_type, i.unit, il.quantity
+                    FROM item_locations il JOIN items i ON i.id=il.item_id
+                    WHERE il.location_id=? AND il.quantity != 0 ORDER BY i.name""", (loc_id,)).fetchall()
+                self.send_json({'location': dict(loc), 'items': [dict(x) for x in items]}); return
             if path == '/api/manufacturers':
                 rows = db.execute('SELECT * FROM manufacturers ORDER BY name').fetchall()
                 self.send_json([dict(r) for r in rows]); return
@@ -164,9 +167,10 @@ class Handler(BaseHTTPRequestHandler):
                     parent_id = data.get('parent_id') or None
                     if parent_id and not db.execute('SELECT 1 FROM locations WHERE id=?',(parent_id,)).fetchone():
                         raise ValueError('Übergeordneter Lagerort existiert nicht')
-                    cur = db.execute('INSERT INTO locations(name,parent_id,description,notes) VALUES(?,?,?,?)',
-                      (name, parent_id, data.get('description',''), data.get('notes','')))
-                    self.send_json({'id':cur.lastrowid}, 201); return
+                    token = 'WDB-LOC-' + uuid.uuid4().hex
+                    cur = db.execute('INSERT INTO locations(name,parent_id,description,notes,qr_token) VALUES(?,?,?,?,?)',
+                      (name, parent_id, data.get('description',''), data.get('notes',''), token))
+                    self.send_json({'id':cur.lastrowid, 'qr_token':token}, 201); return
                 if path == '/api/manufacturers':
                     cur = db.execute('INSERT INTO manufacturers(name,website,notes) VALUES(?,?,?)',
                       (data['name'].strip(), data.get('website','').strip(), data.get('notes','')))
