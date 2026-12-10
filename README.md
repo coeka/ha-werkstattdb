@@ -2,7 +2,7 @@
 
 Home-Assistant-App zur Verwaltung von Werkzeugen, Materialien, Lagerorten und Werkstattbestand.
 
-> **Entwicklungsstand: umfangreicher Prototyp 0.3.1.** Noch nicht auf einer realen HAOS-Installation und auf allen Zielarchitekturen validiert. Vor dem produktiven Einsatz unbedingt mit Testdaten prüfen.
+> **Entwicklungsstand: umfangreicher Prototyp 0.3.2.** Noch nicht auf einer realen HAOS-Installation und auf allen Zielarchitekturen validiert. Vor dem produktiven Einsatz unbedingt mit Testdaten prüfen.
 
 ## Funktionen
 
@@ -25,7 +25,7 @@ Installations-, Funktions- und Updateanleitung: [werkstattdb/DOCS.md](werkstattd
 
 ## Version
 
-Aktuelle App-Version: **0.3.1**. Updates erfolgen über den Home-Assistant-Supervisor.
+Aktuelle App-Version: **0.3.2**. Updates erfolgen über den Home-Assistant-Supervisor.
 
 ## Noch nicht enthalten
 
