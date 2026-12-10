@@ -1,0 +1,20 @@
+{
+  "name": "HA WerkstattDB",
+  "short_name": "WerkstattDB",
+  "description": "Werkstattinventar und Lagerverwaltung",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f3f5f6",
+  "theme_color": "#263238",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
