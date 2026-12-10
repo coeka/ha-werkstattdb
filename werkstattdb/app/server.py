@@ -309,7 +309,9 @@ class Handler(BaseHTTPRequestHandler):
                             if entry.get('create_new') is not True: raise ValueError('Unbekannter Artikel: Bitte die Neuanlage ausdrücklich auswählen.')
                             if not name: raise ValueError('Name für einen neuen Artikel fehlt.')
                             if db.execute('SELECT 1 FROM items WHERE lower(name)=lower(?)',(name,)).fetchone(): raise ValueError('Der Artikel „'+name+'“ existiert bereits. Bitte den vorhandenen Artikel auswählen.')
-                            cur=db.execute("INSERT INTO items(name,item_type,unit,description) VALUES(?,?,?,?)",(name,'Verbrauchsmaterial',str(entry.get('unit') or 'Stück'),'Über Spracheingabe angelegt.'))
+                            manufacturer_id=int(entry.get('manufacturer_id') or 0) or None
+                            if manufacturer_id and not db.execute('SELECT 1 FROM manufacturers WHERE id=?',(manufacturer_id,)).fetchone(): raise ValueError('Der ausgewählte Hersteller existiert nicht mehr.')
+                            cur=db.execute("INSERT INTO items(name,item_type,manufacturer_id,unit,description) VALUES(?,?,?,?,?)",(name,'Verbrauchsmaterial',manufacturer_id,str(entry.get('unit') or 'Stück'),'Über Spracheingabe angelegt.'))
                             item_id=cur.lastrowid
                             item={'id':item_id,'unit':str(entry.get('unit') or 'Stück')}
                         delta=quantity if direction=='in' else -quantity
