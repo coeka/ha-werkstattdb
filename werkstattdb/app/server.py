@@ -141,16 +141,28 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json([dict(r) for r in rows]); return
             if path == '/api/locations':
                 self.send_json(location_rows(db)); return
-            location_match = re.fullmatch(r'/api/locations/(\d+)', path)
+            if path == '/api/locations/resolve':
+                token = parse_qs(urlparse(self.path).query).get('token', [''])[0].strip()
+                loc = db.execute('SELECT * FROM locations WHERE qr_token=?', (token,)).fetchone()
+                if not loc:
+                    self.send_json({'error': 'QR-Code ist keinem Lagerort zugeordnet'}, 404); return
+                loc_id = loc['id']
+                full = next((x for x in location_rows(db) if x['id'] == loc_id), dict(loc))
+                items = db.execute("""SELECT i.id, i.name, i.item_type, i.unit, il.quantity
+                    FROM item_locations il JOIN items i ON i.id=il.item_id
+                    WHERE il.location_id=? AND il.quantity != 0 ORDER BY i.name""", (loc_id,)).fetchall()
+                self.send_json({'location': full, 'items': [dict(x) for x in items]}); return
+            location_match = re.fullmatch(r'/api/locations/(\\d+)', path)
             if location_match:
                 loc_id = int(location_match.group(1))
                 loc = db.execute('SELECT * FROM locations WHERE id=?', (loc_id,)).fetchone()
                 if not loc:
                     self.send_json({'error': 'Lagerort nicht gefunden'}, 404); return
+                full = next((x for x in location_rows(db) if x['id'] == loc_id), dict(loc))
                 items = db.execute("""SELECT i.id, i.name, i.item_type, i.unit, il.quantity
                     FROM item_locations il JOIN items i ON i.id=il.item_id
                     WHERE il.location_id=? AND il.quantity != 0 ORDER BY i.name""", (loc_id,)).fetchall()
-                self.send_json({'location': dict(loc), 'items': [dict(x) for x in items]}); return
+                self.send_json({'location': full, 'items': [dict(x) for x in items]}); return
             if path == '/api/manufacturers':
                 rows = db.execute('SELECT * FROM manufacturers ORDER BY name').fetchall()
                 self.send_json([dict(r) for r in rows]); return
