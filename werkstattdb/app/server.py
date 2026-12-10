@@ -281,6 +281,39 @@ class Handler(BaseHTTPRequestHandler):
                     db.execute('INSERT INTO stock_movements(item_id,location_id,delta,reason) VALUES(?,?,?,?)',(iid,src,-amount,reason+' → '+str(dst)))
                     db.execute('INSERT INTO stock_movements(item_id,location_id,delta,reason) VALUES(?,?,?,?)',(iid,dst,amount,reason+' ← '+str(src)))
                     return self.send_json({'ok':True},201)
+                if path=='/api/voice/preview':
+                    audio=base64.b64decode(data.get('audio',''),validate=True)
+                    transcript=transcribe_wav(audio)
+                    if not transcript: raise ValueError('Keine Sprache erkannt. Bitte deutlicher sprechen und erneut versuchen.')
+                    return self.send_json({'transcript':transcript,'items':voice_preview(db,transcript)})
+                if path=='/api/voice/commit':
+                    entries=data.get('items',[])
+                    if not isinstance(entries,list) or not entries or len(entries)>5: raise ValueError('Bitte ein bis fünf Artikel bestätigen.')
+                    results=[]
+                    for entry in entries:
+                        name=str(entry.get('name','')).strip()
+                        quantity=float(entry.get('quantity') or 0)
+                        direction=entry.get('direction')
+                        location_id=int(entry.get('location_id') or 0)
+                        if quantity<=0 or direction not in ('in','out') or not db.execute('SELECT 1 FROM locations WHERE id=?',(location_id,)).fetchone():
+                            raise ValueError('Bei jedem Artikel müssen Name, Menge, Zugang/Entnahme und Lagerort angegeben sein.')
+                        item_id=int(entry.get('item_id') or 0)
+                        if item_id:
+                            item=db.execute('SELECT id,unit FROM items WHERE id=?',(item_id,)).fetchone()
+                            if not item: raise ValueError('Ein ausgewählter Artikel existiert nicht mehr.')
+                        else:
+                            if not name: raise ValueError('Name für einen neuen Artikel fehlt.')
+                            cur=db.execute("INSERT INTO items(name,item_type,unit,description) VALUES(?,?,?,?)",(name,'Verbrauchsmaterial',str(entry.get('unit') or 'Stück'),'Über Spracheingabe angelegt.'))
+                            item_id=cur.lastrowid
+                            item={'id':item_id,'unit':str(entry.get('unit') or 'Stück')}
+                        delta=quantity if direction=='in' else -quantity
+                        old=db.execute('SELECT quantity FROM item_locations WHERE item_id=? AND location_id=?',(item_id,location_id)).fetchone()
+                        new=(old['quantity'] if old else 0)+delta
+                        if new < -0.000001: raise ValueError('Entnahme für „'+name+'“ überschreitet den Bestand am gewählten Lagerort.')
+                        db.execute('INSERT INTO item_locations(item_id,location_id,quantity) VALUES(?,?,?) ON CONFLICT(item_id,location_id) DO UPDATE SET quantity=excluded.quantity',(item_id,location_id,max(0,new)))
+                        db.execute('INSERT INTO stock_movements(item_id,location_id,delta,reason) VALUES(?,?,?,?)',(item_id,location_id,delta,'Sprachbuchung: '+str(data.get('transcript',''))[:240]))
+                        results.append({'item_id':item_id,'name':name or db.execute('SELECT name FROM items WHERE id=?',(item_id,)).fetchone()['name'],'quantity':quantity,'direction':direction})
+                    return self.send_json({'ok':True,'booked':results},201)
                 if path=='/api/nextcloud/test':
                     dav_request('MKCOL','')
                     return self.send_json({'ok':True,'message':'Nextcloud WebDAV erreichbar.'})
