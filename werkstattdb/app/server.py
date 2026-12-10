@@ -1,247 +1,287 @@
 #!/usr/bin/env python3
-"""Lokales Backend für HA WerkstattDB."""
-import json
-import re
-import sqlite3
-import uuid
+"""WerkstattDB – lokales HA-Backend."""
+import base64, json, re, sqlite3, uuid, mimetypes
 from io import BytesIO
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse, parse_qs
-
+from urllib.parse import urlparse, parse_qs, quote
+from urllib.request import Request, urlopen
+from urllib.error import URLError, HTTPError
 import qrcode
 from qrcode.image.svg import SvgPathImage
 
-DATA = Path('/config')
-DATA.mkdir(parents=True, exist_ok=True)
-DB_PATH = DATA / 'werkstattdb.db'
-STATIC = Path('/app/static')
-
+DATA=Path('/config'); DATA.mkdir(parents=True,exist_ok=True)
+DB_PATH=DATA/'werkstattdb.db'; STATIC=Path('/app/static'); UPLOADS=DATA/'uploads'
+UPLOADS.mkdir(exist_ok=True)
 
 def connect():
-    con = sqlite3.connect(DB_PATH, timeout=15)
-    con.row_factory = sqlite3.Row
-    con.execute('PRAGMA foreign_keys=ON')
-    con.execute('PRAGMA busy_timeout=15000')
+    con=sqlite3.connect(DB_PATH,timeout=20); con.row_factory=sqlite3.Row
+    con.execute('PRAGMA foreign_keys=ON'); con.execute('PRAGMA busy_timeout=20000')
     return con
 
+def columns(db, table): return {r['name'] for r in db.execute('PRAGMA table_info('+table+')')}
 
 def init_db():
     with connect() as db:
         db.executescript("""
-        CREATE TABLE IF NOT EXISTS manufacturers (
-          id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, website TEXT DEFAULT '', notes TEXT DEFAULT ''
-        );
-        CREATE TABLE IF NOT EXISTS locations (
-          id INTEGER PRIMARY KEY, name TEXT NOT NULL, parent_id INTEGER REFERENCES locations(id) ON DELETE SET NULL,
-          description TEXT DEFAULT '', notes TEXT DEFAULT '', qr_token TEXT UNIQUE
-        );
-        CREATE TABLE IF NOT EXISTS items (
-          id INTEGER PRIMARY KEY, name TEXT NOT NULL, item_type TEXT NOT NULL DEFAULT 'Werkzeug',
-          manufacturer_id INTEGER REFERENCES manufacturers(id) ON DELETE SET NULL,
-          model TEXT DEFAULT '', serial_number TEXT DEFAULT '', part_number TEXT DEFAULT '',
-          unit TEXT NOT NULL DEFAULT 'Stück', description TEXT DEFAULT '', condition TEXT DEFAULT 'Gut',
-          min_stock REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-        );
-        CREATE TABLE IF NOT EXISTS item_locations (
-          item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
-          location_id INTEGER NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
-          quantity REAL NOT NULL DEFAULT 0, PRIMARY KEY(item_id, location_id)
-        );
-        CREATE TABLE IF NOT EXISTS stock_movements (
-          id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
-          location_id INTEGER NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
-          delta REAL NOT NULL, reason TEXT DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-        );
+        CREATE TABLE IF NOT EXISTS manufacturers(id INTEGER PRIMARY KEY,name TEXT NOT NULL UNIQUE,website TEXT DEFAULT '',notes TEXT DEFAULT '');
+        CREATE TABLE IF NOT EXISTS suppliers(id INTEGER PRIMARY KEY,name TEXT NOT NULL UNIQUE,website TEXT DEFAULT '',email TEXT DEFAULT '',phone TEXT DEFAULT '',notes TEXT DEFAULT '');
+        CREATE TABLE IF NOT EXISTS categories(id INTEGER PRIMARY KEY,name TEXT NOT NULL UNIQUE);
+        CREATE TABLE IF NOT EXISTS locations(id INTEGER PRIMARY KEY,name TEXT NOT NULL,parent_id INTEGER REFERENCES locations(id) ON DELETE SET NULL,description TEXT DEFAULT '',notes TEXT DEFAULT '',qr_token TEXT UNIQUE,nfc_uid TEXT DEFAULT '',photo TEXT DEFAULT '');
+        CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY,name TEXT NOT NULL,item_type TEXT NOT NULL DEFAULT 'Werkzeug',manufacturer_id INTEGER REFERENCES manufacturers(id) ON DELETE SET NULL,supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,model TEXT DEFAULT '',serial_number TEXT DEFAULT '',part_number TEXT DEFAULT '',unit TEXT NOT NULL DEFAULT 'Stück',description TEXT DEFAULT '',condition TEXT DEFAULT 'Gut',min_stock REAL NOT NULL DEFAULT 0,photo TEXT DEFAULT '',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+        CREATE TABLE IF NOT EXISTS item_locations(item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,location_id INTEGER NOT NULL REFERENCES locations(id) ON DELETE CASCADE,quantity REAL NOT NULL DEFAULT 0,PRIMARY KEY(item_id,location_id));
+        CREATE TABLE IF NOT EXISTS stock_movements(id INTEGER PRIMARY KEY,item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,location_id INTEGER NOT NULL REFERENCES locations(id) ON DELETE CASCADE,delta REAL NOT NULL,reason TEXT DEFAULT '',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+        CREATE TABLE IF NOT EXISTS item_documents(id INTEGER PRIMARY KEY,item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,name TEXT NOT NULL,doc_type TEXT DEFAULT 'Sonstiges',webdav_path TEXT NOT NULL,content_type TEXT DEFAULT '',size INTEGER DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+        CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
         """)
-        # Datenbankmigration für bereits vorhandene Installationen ab 0.1.3.
-        columns = {row['name'] for row in db.execute('PRAGMA table_info(locations)')}
-        if 'qr_token' not in columns:
-            db.execute('ALTER TABLE locations ADD COLUMN qr_token TEXT')
-        for row in db.execute('SELECT id FROM locations WHERE qr_token IS NULL OR qr_token = ""').fetchall():
-            db.execute('UPDATE locations SET qr_token=? WHERE id=?', ('WDB-LOC-' + uuid.uuid4().hex, row['id']))
+        migrations={
+          'locations':{'qr_token':"TEXT",'nfc_uid':"TEXT DEFAULT ''",'photo':"TEXT DEFAULT ''"},
+          'items':{'supplier_id':"INTEGER REFERENCES suppliers(id) ON DELETE SET NULL",'category_id':"INTEGER REFERENCES categories(id) ON DELETE SET NULL",'photo':"TEXT DEFAULT ''"}
+        }
+        for table, defs in migrations.items():
+            have=columns(db,table)
+            for name,decl in defs.items():
+                if name not in have: db.execute('ALTER TABLE '+table+' ADD COLUMN '+name+' '+decl)
+        for row in db.execute("SELECT id FROM locations WHERE qr_token IS NULL OR qr_token=''").fetchall():
+            db.execute('UPDATE locations SET qr_token=? WHERE id=?',('WDB-LOC-'+uuid.uuid4().hex,row['id']))
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_location_qr_token ON locations(qr_token)")
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_location_nfc_uid ON locations(nfc_uid) WHERE nfc_uid IS NOT NULL AND nfc_uid<>''")
 
+def body(h):
+    n=int(h.headers.get('Content-Length','0'))
+    if n>15_000_000: raise ValueError('Anfrage ist zu groß (maximal 15 MB).')
+    raw=h.rfile.read(n) if n else b'{}'
+    ct=h.headers.get('Content-Type','')
+    if 'application/json' in ct: return json.loads(raw or b'{}')
+    return {'_raw':raw}
 
-def body(handler):
-    length = int(handler.headers.get('Content-Length', '0'))
-    if length > 1_000_000:
-        raise ValueError('Anfrage zu groß')
-    return json.loads(handler.rfile.read(length) or b'{}')
+def loc_rows(db):
+    rows=[dict(r) for r in db.execute('SELECT * FROM locations')]; by={r['id']:r for r in rows}
+    def path(r,seen=None):
+        seen=set() if seen is None else seen
+        if r['id'] in seen: return r['name']
+        seen.add(r['id']); p=by.get(r['parent_id'])
+        return path(p,seen)+' › '+r['name'] if p else r['name']
+    for r in rows: r['full_path']=path(r)
+    return sorted(rows,key=lambda x:x['full_path'].casefold())
 
+def dav_request(method, path='', data=None, content_type='application/octet-stream'):
+    with connect() as db:
+        cfg={r['key']:r['value'] for r in db.execute('SELECT * FROM app_settings')}
+    base=cfg.get('nextcloud_url','').rstrip('/'); user=cfg.get('nextcloud_user',''); password=cfg.get('nextcloud_password','')
+    root=cfg.get('nextcloud_folder','WerkstattDB').strip('/')
+    if not base or not user or not password: raise ValueError('Nextcloud ist noch nicht vollständig eingerichtet.')
+    url=base+'/remote.php/dav/files/'+quote(user,safe='')+'/'+quote(root,safe='/')+('/'+quote(path.strip('/'),safe='/') if path else '')
+    headers={'Authorization':'Basic '+base64.b64encode((user+':'+password).encode()).decode(),'Content-Type':content_type}
+    req=Request(url,data=data,headers=headers,method=method)
+    try:
+        with urlopen(req,timeout=25) as res: return res.status,res.read()
+    except HTTPError as e:
+        if e.code==405 and method=='MKCOL': return e.code,b''
+        raise ValueError('Nextcloud WebDAV: HTTP '+str(e.code))
+    except URLError as e: raise ValueError('Nextcloud nicht erreichbar: '+str(e.reason))
 
-def location_rows(db):
-    rows = [dict(r) for r in db.execute('SELECT * FROM locations')]
-    by_id = {r['id']: r for r in rows}
-    def path_for(row, seen=None):
-        seen = set() if seen is None else seen
-        if row['id'] in seen:
-            return row['name']
-        seen.add(row['id'])
-        parent = by_id.get(row['parent_id'])
-        return path_for(parent, seen) + ' › ' + row['name'] if parent else row['name']
-    for row in rows:
-        row['full_path'] = path_for(row)
-    return sorted(rows, key=lambda x: x['full_path'].casefold())
-
+def ensure_dav_folder(path):
+    parts=path.strip('/').split('/'); current=''
+    for part in parts:
+        current=(current+'/' if current else '')+part
+        try: dav_request('MKCOL',current)
+        except ValueError as e:
+            if 'HTTP 405' not in str(e) and 'HTTP 409' not in str(e): raise
 
 class Handler(BaseHTTPRequestHandler):
-    def send_json(self, data, status=200):
-        raw = json.dumps(data, ensure_ascii=False).encode()
-        self.send_response(status)
-        self.send_header('Content-Type', 'application/json; charset=utf-8')
-        self.send_header('Cache-Control', 'no-store')
-        self.send_header('Content-Length', str(len(raw)))
-        self.end_headers()
-        self.wfile.write(raw)
-
-    def send_bytes(self, raw, content_type, status=200):
-        self.send_response(status)
-        self.send_header('Content-Type', content_type)
-        self.send_header('Cache-Control', 'no-store')
-        self.send_header('Content-Length', str(len(raw)))
-        self.end_headers()
-        self.wfile.write(raw)
-
+    def send_json(self,data,status=200):
+        raw=json.dumps(data,ensure_ascii=False).encode()
+        self.send_response(status); self.send_header('Content-Type','application/json; charset=utf-8'); self.send_header('Cache-Control','no-store'); self.send_header('Content-Length',str(len(raw))); self.end_headers(); self.wfile.write(raw)
+    def send_bytes(self,raw,typ,status=200):
+        self.send_response(status); self.send_header('Content-Type',typ); self.send_header('Cache-Control','no-store'); self.send_header('Content-Length',str(len(raw))); self.end_headers(); self.wfile.write(raw)
     def do_GET(self):
-        path = urlparse(self.path).path
-        if path in ('/', '/index.html'):
-            self.send_bytes((STATIC / 'index.html').read_bytes(), 'text/html; charset=utf-8'); return
-        if path == '/manifest.webmanifest':
-            self.send_bytes((STATIC / 'manifest.webmanifest').read_bytes(), 'application/manifest+json'); return
-        if path == '/icon.svg':
-            self.send_bytes((STATIC / 'icon.svg').read_bytes(), 'image/svg+xml'); return
-        static_files = {
-            '/styles.css': ('styles.css', 'text/css; charset=utf-8'),
-            '/app.js': ('app.js', 'application/javascript; charset=utf-8'),
-            '/sw.js': ('sw.js', 'application/javascript; charset=utf-8'),
-            '/html5-qrcode.min.js': ('html5-qrcode.min.js', 'application/javascript; charset=utf-8'),
-        }
-        if path in static_files:
-            filename, content_type = static_files[path]
-            raw = (STATIC / filename).read_bytes()
-            self.send_bytes(raw, content_type)
-            return
-        if path == '/api/health':
-            self.send_json({'ok': True}); return
-        qr_match = re.fullmatch(r'/api/locations/(\d+)/qr\.svg', path)
-        if qr_match:
-            with connect() as db:
-                location = db.execute('SELECT qr_token FROM locations WHERE id=?', (int(qr_match.group(1)),)).fetchone()
-            if not location:
-                self.send_json({'error': 'Lagerort nicht gefunden'}, 404); return
-            image = qrcode.make(location['qr_token'], image_factory=SvgPathImage, box_size=8, border=3)
-            output = BytesIO()
-            image.save(output)
-            self.send_bytes(output.getvalue(), 'image/svg+xml; charset=utf-8')
-            return
+        path=urlparse(self.path).path
+        static={'/styles.css':('styles.css','text/css; charset=utf-8'),'/app.js':('app.js','application/javascript; charset=utf-8'),'/sw.js':('sw.js','application/javascript; charset=utf-8'),'/html5-qrcode.min.js':('html5-qrcode.min.js','application/javascript; charset=utf-8')}
+        if path in ('/','/index.html'): return self.send_bytes((STATIC/'index.html').read_bytes(),'text/html; charset=utf-8')
+        if path=='/manifest.webmanifest': return self.send_bytes((STATIC/'manifest.webmanifest').read_bytes(),'application/manifest+json')
+        if path=='/icon.svg': return self.send_bytes((STATIC/'icon.svg').read_bytes(),'image/svg+xml')
+        if path in static:
+            f,t=static[path]; return self.send_bytes((STATIC/f).read_bytes(),t)
+        if path.startswith('/media/'):
+            name=Path(path).name
+            if not re.fullmatch(r'[a-f0-9]{32}\.[a-z0-9]{1,8}',name): return self.send_json({'error':'Ungültige Datei'},404)
+            f=UPLOADS/name
+            if not f.exists(): return self.send_json({'error':'Datei nicht gefunden'},404)
+            return self.send_bytes(f.read_bytes(),mimetypes.guess_type(name)[0] or 'application/octet-stream')
+        if path=='/api/health': return self.send_json({'ok':True})
         with connect() as db:
-            if path == '/api/items':
-                rows = db.execute("""SELECT i.*, m.name manufacturer,
-                  COALESCE((SELECT SUM(quantity) FROM item_locations il WHERE il.item_id=i.id),0) stock
-                  FROM items i LEFT JOIN manufacturers m ON m.id=i.manufacturer_id ORDER BY i.name""").fetchall()
-                self.send_json([dict(r) for r in rows]); return
-            if path == '/api/locations':
-                self.send_json(location_rows(db)); return
-            if path == '/api/locations/resolve':
-                token = parse_qs(urlparse(self.path).query).get('token', [''])[0].strip()
-                loc = db.execute('SELECT * FROM locations WHERE qr_token=?', (token,)).fetchone()
-                if not loc:
-                    self.send_json({'error': 'QR-Code ist keinem Lagerort zugeordnet'}, 404); return
-                loc_id = loc['id']
-                full = next((x for x in location_rows(db) if x['id'] == loc_id), dict(loc))
-                items = db.execute("""SELECT i.id, i.name, i.item_type, i.unit, il.quantity
-                    FROM item_locations il JOIN items i ON i.id=il.item_id
-                    WHERE il.location_id=? AND il.quantity != 0 ORDER BY i.name""", (loc_id,)).fetchall()
-                self.send_json({'location': full, 'items': [dict(x) for x in items]}); return
-            location_match = re.fullmatch(r'/api/locations/(\d+)', path)
-            if location_match:
-                loc_id = int(location_match.group(1))
-                loc = db.execute('SELECT * FROM locations WHERE id=?', (loc_id,)).fetchone()
-                if not loc:
-                    self.send_json({'error': 'Lagerort nicht gefunden'}, 404); return
-                full = next((x for x in location_rows(db) if x['id'] == loc_id), dict(loc))
-                items = db.execute("""SELECT i.id, i.name, i.item_type, i.unit, il.quantity
-                    FROM item_locations il JOIN items i ON i.id=il.item_id
-                    WHERE il.location_id=? AND il.quantity != 0 ORDER BY i.name""", (loc_id,)).fetchall()
-                self.send_json({'location': full, 'items': [dict(x) for x in items]}); return
-            if path == '/api/manufacturers':
-                rows = db.execute('SELECT * FROM manufacturers ORDER BY name').fetchall()
-                self.send_json([dict(r) for r in rows]); return
-            if path == '/api/stock':
-                rows = db.execute("""SELECT sm.*, i.name item_name, l.name location_name
-                    FROM stock_movements sm JOIN items i ON i.id=sm.item_id
-                    JOIN locations l ON l.id=sm.location_id ORDER BY sm.id DESC LIMIT 100""").fetchall()
-                self.send_json([dict(r) for r in rows]); return
-        self.send_json({'error':'Nicht gefunden'}, 404)
-
+            if path=='/api/items':
+                rows=db.execute("""SELECT i.*,m.name manufacturer,s.name supplier,c.name category,COALESCE((SELECT SUM(quantity) FROM item_locations il WHERE il.item_id=i.id),0) stock FROM items i LEFT JOIN manufacturers m ON m.id=i.manufacturer_id LEFT JOIN suppliers s ON s.id=i.supplier_id LEFT JOIN categories c ON c.id=i.category_id ORDER BY i.name""").fetchall()
+                return self.send_json([dict(r) for r in rows])
+            if path=='/api/locations': return self.send_json(loc_rows(db))
+            if path=='/api/manufacturers': return self.send_json([dict(r) for r in db.execute('SELECT * FROM manufacturers ORDER BY name')])
+            if path=='/api/suppliers': return self.send_json([dict(r) for r in db.execute('SELECT * FROM suppliers ORDER BY name')])
+            if path=='/api/categories': return self.send_json([dict(r) for r in db.execute('SELECT * FROM categories ORDER BY name')])
+            if path=='/api/stock':
+                rows=db.execute("""SELECT sm.*,i.name item_name,i.unit,l.name location_name FROM stock_movements sm JOIN items i ON i.id=sm.item_id JOIN locations l ON l.id=sm.location_id ORDER BY sm.id DESC LIMIT 200""")
+                return self.send_json([dict(r) for r in rows])
+            if path=='/api/settings':
+                cfg={r['key']:r['value'] for r in db.execute('SELECT * FROM app_settings')}; cfg.pop('nextcloud_password',None)
+                return self.send_json(cfg)
+            m=re.fullmatch(r'/api/items/(\d+)',path)
+            if m:
+                iid=int(m.group(1)); item=db.execute('SELECT i.*,m.name manufacturer,s.name supplier,c.name category FROM items i LEFT JOIN manufacturers m ON m.id=i.manufacturer_id LEFT JOIN suppliers s ON s.id=i.supplier_id LEFT JOIN categories c ON c.id=i.category_id WHERE i.id=?',(iid,)).fetchone()
+                if not item: return self.send_json({'error':'Artikel nicht gefunden'},404)
+                locs=db.execute('SELECT il.*,l.name location_name,l.qr_token FROM item_locations il JOIN locations l ON l.id=il.location_id WHERE il.item_id=? ORDER BY l.name',(iid,)).fetchall()
+                docs=db.execute('SELECT * FROM item_documents WHERE item_id=? ORDER BY created_at DESC',(iid,)).fetchall()
+                moves=db.execute('SELECT sm.*,l.name location_name FROM stock_movements sm JOIN locations l ON l.id=sm.location_id WHERE item_id=? ORDER BY id DESC LIMIT 50',(iid,)).fetchall()
+                return self.send_json({'item':dict(item),'locations':[dict(x) for x in locs],'documents':[dict(x) for x in docs],'movements':[dict(x) for x in moves]})
+            m=re.fullmatch(r'/api/locations/(\d+)/qr\.svg',path)
+            if m:
+                loc=db.execute('SELECT qr_token FROM locations WHERE id=?',(int(m.group(1)),)).fetchone()
+                if not loc: return self.send_json({'error':'Lagerort nicht gefunden'},404)
+                out=BytesIO(); qrcode.make(loc['qr_token'],image_factory=SvgPathImage,box_size=8,border=3).save(out)
+                return self.send_bytes(out.getvalue(),'image/svg+xml; charset=utf-8')
+            m=re.fullmatch(r'/api/locations/(\d+)',path)
+            if m:
+                lid=int(m.group(1)); loc=next((x for x in loc_rows(db) if x['id']==lid),None)
+                if not loc: return self.send_json({'error':'Lagerort nicht gefunden'},404)
+                items=db.execute('SELECT i.id,i.name,i.item_type,i.unit,il.quantity FROM item_locations il JOIN items i ON i.id=il.item_id WHERE il.location_id=? AND il.quantity<>0 ORDER BY i.name',(lid,))
+                return self.send_json({'location':loc,'items':[dict(x) for x in items]})
+            if path=='/api/locations/resolve':
+                token=parse_qs(urlparse(self.path).query).get('token',[''])[0].strip()
+                loc=db.execute('SELECT id FROM locations WHERE qr_token=? OR nfc_uid=?',(token,token)).fetchone()
+                if not loc: return self.send_json({'error':'Kennung ist keinem Lagerort zugeordnet'},404)
+                lid=loc['id']; full=next(x for x in loc_rows(db) if x['id']==lid)
+                items=db.execute('SELECT i.id,i.name,i.item_type,i.unit,il.quantity FROM item_locations il JOIN items i ON i.id=il.item_id WHERE il.location_id=? AND il.quantity<>0 ORDER BY i.name',(lid,))
+                return self.send_json({'location':full,'items':[dict(x) for x in items]})
+        return self.send_json({'error':'Nicht gefunden'},404)
     def do_POST(self):
-        path = urlparse(self.path).path
+        path=urlparse(self.path).path
         try:
-            data = body(self)
+            data=body(self)
             with connect() as db:
-                if path == '/api/items':
-                    cur = db.execute("""INSERT INTO items(name,item_type,manufacturer_id,model,serial_number,part_number,unit,description,condition,min_stock)
-                      VALUES(?,?,?,?,?,?,?,?,?,?)""", (data['name'].strip(), data.get('item_type','Werkzeug'), data.get('manufacturer_id') or None,
-                      data.get('model',''), data.get('serial_number',''), data.get('part_number',''), data.get('unit','Stück'),
-                      data.get('description',''), data.get('condition','Gut'), float(data.get('min_stock',0))))
-                    self.send_json({'id':cur.lastrowid}, 201); return
-                if path == '/api/locations':
-                    name = data['name'].strip()
-                    parent_id = data.get('parent_id') or None
-                    if parent_id and not db.execute('SELECT 1 FROM locations WHERE id=?',(parent_id,)).fetchone():
-                        raise ValueError('Übergeordneter Lagerort existiert nicht')
-                    token = 'WDB-LOC-' + uuid.uuid4().hex
-                    cur = db.execute('INSERT INTO locations(name,parent_id,description,notes,qr_token) VALUES(?,?,?,?,?)',
-                      (name, parent_id, data.get('description',''), data.get('notes',''), token))
-                    self.send_json({'id':cur.lastrowid, 'qr_token':token}, 201); return
-                if path == '/api/manufacturers':
-                    cur = db.execute('INSERT INTO manufacturers(name,website,notes) VALUES(?,?,?)',
-                      (data['name'].strip(), data.get('website','').strip(), data.get('notes','')))
-                    self.send_json({'id':cur.lastrowid}, 201); return
-                if path == '/api/stock':
-                    item_id, location_id, delta = int(data['item_id']), int(data['location_id']), float(data['delta'])
-                    if not db.execute('SELECT 1 FROM items WHERE id=?',(item_id,)).fetchone(): raise ValueError('Artikel nicht gefunden')
-                    if not db.execute('SELECT 1 FROM locations WHERE id=?',(location_id,)).fetchone(): raise ValueError('Lagerort nicht gefunden')
-                    old = db.execute('SELECT quantity FROM item_locations WHERE item_id=? AND location_id=?',(item_id,location_id)).fetchone()
-                    new_qty = (old['quantity'] if old else 0) + delta
-                    if new_qty < 0: raise ValueError('Bestand kann nicht negativ werden')
-                    db.execute('INSERT INTO item_locations(item_id,location_id,quantity) VALUES(?,?,?) ON CONFLICT(item_id,location_id) DO UPDATE SET quantity=excluded.quantity',(item_id,location_id,new_qty))
-                    db.execute('INSERT INTO stock_movements(item_id,location_id,delta,reason) VALUES(?,?,?,?)',(item_id,location_id,delta,data.get('reason','')))
-                    self.send_json({'quantity':new_qty}, 201); return
-        except (KeyError, ValueError, TypeError, sqlite3.IntegrityError) as exc:
-            self.send_json({'error':str(exc)}, 400); return
-        self.send_json({'error':'Nicht gefunden'}, 404)
-
+                if path=='/api/items':
+                    if not str(data.get('name','')).strip(): raise ValueError('Artikelname fehlt.')
+                    cur=db.execute("""INSERT INTO items(name,item_type,manufacturer_id,supplier_id,category_id,model,serial_number,part_number,unit,description,condition,min_stock) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                      (data['name'].strip(),data.get('item_type','Werkzeug'),data.get('manufacturer_id') or None,data.get('supplier_id') or None,data.get('category_id') or None,data.get('model',''),data.get('serial_number',''),data.get('part_number',''),data.get('unit','Stück'),data.get('description',''),data.get('condition','Gut'),max(0,float(data.get('min_stock',0)))))
+                    return self.send_json({'id':cur.lastrowid},201)
+                if path=='/api/locations':
+                    name=str(data.get('name','')).strip(); parent=data.get('parent_id') or None
+                    if not name: raise ValueError('Lagerortname fehlt.')
+                    if parent and not db.execute('SELECT 1 FROM locations WHERE id=?',(parent,)).fetchone(): raise ValueError('Übergeordneter Lagerort existiert nicht.')
+                    token='WDB-LOC-'+uuid.uuid4().hex
+                    cur=db.execute('INSERT INTO locations(name,parent_id,description,notes,qr_token,nfc_uid) VALUES(?,?,?,?,?,?)',(name,parent,data.get('description',''),data.get('notes',''),token,data.get('nfc_uid','').strip()))
+                    return self.send_json({'id':cur.lastrowid,'qr_token':token},201)
+                if path in ('/api/manufacturers','/api/suppliers','/api/categories'):
+                    if not str(data.get('name','')).strip(): raise ValueError('Name fehlt.')
+                    if path.endswith('manufacturers'): cur=db.execute('INSERT INTO manufacturers(name,website,notes) VALUES(?,?,?)',(data['name'].strip(),data.get('website',''),data.get('notes','')))
+                    elif path.endswith('suppliers'): cur=db.execute('INSERT INTO suppliers(name,website,email,phone,notes) VALUES(?,?,?,?,?)',(data['name'].strip(),data.get('website',''),data.get('email',''),data.get('phone',''),data.get('notes','')))
+                    else: cur=db.execute('INSERT INTO categories(name) VALUES(?)',(data['name'].strip(),))
+                    return self.send_json({'id':cur.lastrowid},201)
+                if path=='/api/stock':
+                    iid,lid,delta=int(data['item_id']),int(data['location_id']),float(data['delta'])
+                    if delta==0: raise ValueError('Menge darf nicht 0 sein.')
+                    if not db.execute('SELECT 1 FROM items WHERE id=?',(iid,)).fetchone() or not db.execute('SELECT 1 FROM locations WHERE id=?',(lid,)).fetchone(): raise ValueError('Artikel oder Lagerort nicht gefunden.')
+                    old=db.execute('SELECT quantity FROM item_locations WHERE item_id=? AND location_id=?',(iid,lid)).fetchone(); new=(old['quantity'] if old else 0)+delta
+                    if new < -0.000001: raise ValueError('Bestand am gewählten Lagerort reicht nicht aus.')
+                    db.execute('INSERT INTO item_locations(item_id,location_id,quantity) VALUES(?,?,?) ON CONFLICT(item_id,location_id) DO UPDATE SET quantity=excluded.quantity',(iid,lid,max(0,new)))
+                    db.execute('INSERT INTO stock_movements(item_id,location_id,delta,reason) VALUES(?,?,?,?)',(iid,lid,delta,data.get('reason','')))
+                    return self.send_json({'quantity':max(0,new)},201)
+                if path=='/api/stock/transfer':
+                    iid=int(data['item_id']); src=int(data['from_location_id']); dst=int(data['to_location_id']); amount=float(data['quantity'])
+                    if src==dst or amount<=0: raise ValueError('Bitte unterschiedliche Lagerorte und eine Menge größer 0 wählen.')
+                    a=db.execute('SELECT quantity FROM item_locations WHERE item_id=? AND location_id=?',(iid,src)).fetchone()
+                    if not a or a['quantity']<amount: raise ValueError('Am Ausgangslagerort ist nicht genug Bestand vorhanden.')
+                    b=db.execute('SELECT quantity FROM item_locations WHERE item_id=? AND location_id=?',(iid,dst)).fetchone()
+                    db.execute('UPDATE item_locations SET quantity=? WHERE item_id=? AND location_id=?',(a['quantity']-amount,iid,src))
+                    db.execute('INSERT INTO item_locations(item_id,location_id,quantity) VALUES(?,?,?) ON CONFLICT(item_id,location_id) DO UPDATE SET quantity=excluded.quantity',(iid,dst,(b['quantity'] if b else 0)+amount))
+                    reason='Umbuchung: '+str(data.get('reason','')).strip()
+                    db.execute('INSERT INTO stock_movements(item_id,location_id,delta,reason) VALUES(?,?,?,?)',(iid,src,-amount,reason+' → '+str(dst)))
+                    db.execute('INSERT INTO stock_movements(item_id,location_id,delta,reason) VALUES(?,?,?,?)',(iid,dst,amount,reason+' ← '+str(src)))
+                    return self.send_json({'ok':True},201)
+                if path=='/api/settings':
+                    for key in ('nextcloud_url','nextcloud_user','nextcloud_password','nextcloud_folder'):
+                        if key in data: db.execute('INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,str(data[key]).strip()))
+                    return self.send_json({'ok':True})
+                if path=='/api/nextcloud/test':
+                    ensure_dav_folder(''); return self.send_json({'ok':True,'message':'Nextcloud WebDAV erreichbar.'})
+                if path=='/api/nextcloud/document':
+                    iid=int(data['item_id']); item=db.execute('SELECT name,manufacturer_id FROM items WHERE id=?',(iid,)).fetchone()
+                    if not item: raise ValueError('Artikel nicht gefunden.')
+                    raw=base64.b64decode(data['data'],validate=True)
+                    if len(raw)>12_000_000: raise ValueError('Dokument ist größer als 12 MB.')
+                    maker=db.execute('SELECT name FROM manufacturers WHERE id=?',(item['manufacturer_id'],)).fetchone() if item['manufacturer_id'] else None
+                    folder='Hersteller/'+(maker['name'] if maker else 'Ohne Hersteller')+'/'+item['name']
+                    ensure_dav_folder(folder)
+                    fname=re.sub(r'[^A-Za-z0-9._ -]','_',Path(data.get('name','Dokument')).name)[:120] or 'Dokument'
+                    davpath=folder+'/'+fname
+                    dav_request('PUT',davpath,raw,data.get('content_type','application/octet-stream'))
+                    cur=db.execute('INSERT INTO item_documents(item_id,name,doc_type,webdav_path,content_type,size) VALUES(?,?,?,?,?,?)',(iid,fname,data.get('doc_type','Sonstiges'),davpath,data.get('content_type',''),len(raw)))
+                    return self.send_json({'id':cur.lastrowid,'name':fname,'webdav_path':davpath},201)
+                if path=='/api/media':
+                    raw=base64.b64decode(data['data'],validate=True)
+                    if len(raw)>8_000_000: raise ValueError('Bild ist größer als 8 MB.')
+                    ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif'}.get(data.get('content_type'),'jpg')
+                    name=uuid.uuid4().hex+'.'+ext; (UPLOADS/name).write_bytes(raw)
+                    return self.send_json({'url':'media/'+name},201)
+        except (KeyError,ValueError,TypeError,sqlite3.IntegrityError) as e: return self.send_json({'error':str(e)},400)
+        return self.send_json({'error':'Nicht gefunden'},404)
     def do_PUT(self):
-        path = urlparse(self.path).path
+        path=urlparse(self.path).path
         try:
-            data = body(self)
-            match = re.fullmatch(r'/api/manufacturers/(\d+)', path)
-            if match:
-                with connect() as db:
-                    cur = db.execute('UPDATE manufacturers SET name=?, website=?, notes=? WHERE id=?',
-                      (data['name'].strip(), data.get('website','').strip(), data.get('notes',''), int(match.group(1))))
-                    if not cur.rowcount: self.send_json({'error':'Hersteller nicht gefunden'},404); return
-                self.send_json({'ok':True}); return
-            match = re.fullmatch(r'/api/items/(\d+)', path)
-            if match:
-                with connect() as db:
-                    cur = db.execute("""UPDATE items SET name=?,item_type=?,manufacturer_id=?,model=?,serial_number=?,
-                      part_number=?,unit=?,description=?,condition=?,min_stock=? WHERE id=?""",
-                      (data['name'].strip(),data.get('item_type','Werkzeug'),data.get('manufacturer_id') or None,
-                       data.get('model',''),data.get('serial_number',''),data.get('part_number',''),
-                       data.get('unit','Stück'),data.get('description',''),data.get('condition','Gut'),
-                       float(data.get('min_stock',0)),int(match.group(1))))
-                    if not cur.rowcount: self.send_json({'error':'Artikel nicht gefunden'},404); return
-                self.send_json({'ok':True}); return
-        except (KeyError, ValueError, TypeError, sqlite3.IntegrityError) as exc:
-            self.send_json({'error':str(exc)},400); return
-        self.send_json({'error':'Nicht gefunden'},404)
+            d=body(self)
+            with connect() as db:
+                m=re.fullmatch(r'/api/items/(\d+)',path)
+                if m:
+                    iid=int(m.group(1)); cur=db.execute("""UPDATE items SET name=?,item_type=?,manufacturer_id=?,supplier_id=?,category_id=?,model=?,serial_number=?,part_number=?,unit=?,description=?,condition=?,min_stock=?,photo=? WHERE id=?""",
+                      (d['name'].strip(),d.get('item_type','Werkzeug'),d.get('manufacturer_id') or None,d.get('supplier_id') or None,d.get('category_id') or None,d.get('model',''),d.get('serial_number',''),d.get('part_number',''),d.get('unit','Stück'),d.get('description',''),d.get('condition','Gut'),max(0,float(d.get('min_stock',0))),d.get('photo',''),iid))
+                    if not cur.rowcount: return self.send_json({'error':'Artikel nicht gefunden'},404)
+                    return self.send_json({'ok':True})
+                m=re.fullmatch(r'/api/locations/(\d+)',path)
+                if m:
+                    lid=int(m.group(1)); parent=d.get('parent_id') or None
+                    if parent==lid: raise ValueError('Ein Lagerort kann nicht sein eigener übergeordneter Ort sein.')
+                    descendants=set(); changed=True
+                    while changed:
+                        changed=False
+                        for r in db.execute('SELECT id,parent_id FROM locations'):
+                            if r['parent_id'] in descendants and r['id'] not in descendants: descendants.add(r['id']); changed=True
+                    if parent in descendants: raise ValueError('Verschieben würde eine Hierarchie-Schleife erzeugen.')
+                    uid=d.get('nfc_uid','').strip()
+                    cur=db.execute('UPDATE locations SET name=?,parent_id=?,description=?,notes=?,nfc_uid=?,photo=? WHERE id=?',(d['name'].strip(),parent,d.get('description',''),d.get('notes',''),uid,d.get('photo',''),lid))
+                    if not cur.rowcount: return self.send_json({'error':'Lagerort nicht gefunden'},404)
+                    return self.send_json({'ok':True})
+                m=re.fullmatch(r'/api/manufacturers/(\d+)',path)
+                if m:
+                    cur=db.execute('UPDATE manufacturers SET name=?,website=?,notes=? WHERE id=?',(d['name'].strip(),d.get('website',''),d.get('notes',''),int(m.group(1))))
+                    if not cur.rowcount: return self.send_json({'error':'Hersteller nicht gefunden'},404)
+                    return self.send_json({'ok':True})
+                m=re.fullmatch(r'/api/suppliers/(\d+)',path)
+                if m:
+                    cur=db.execute('UPDATE suppliers SET name=?,website=?,email=?,phone=?,notes=? WHERE id=?',(d['name'].strip(),d.get('website',''),d.get('email',''),d.get('phone',''),d.get('notes',''),int(m.group(1))))
+                    if not cur.rowcount: return self.send_json({'error':'Lieferant nicht gefunden'},404)
+                    return self.send_json({'ok':True})
+        except (KeyError,ValueError,TypeError,sqlite3.IntegrityError) as e: return self.send_json({'error':str(e)},400)
+        return self.send_json({'error':'Nicht gefunden'},404)
+    def do_DELETE(self):
+        path=urlparse(self.path).path
+        try:
+            with connect() as db:
+                m=re.fullmatch(r'/api/items/(\d+)',path)
+                if m:
+                    iid=int(m.group(1))
+                    if db.execute('SELECT COALESCE(SUM(quantity),0) FROM item_locations WHERE item_id=?',(iid,)).fetchone()[0]!=0: return self.send_json({'error':'Artikel hat noch Bestand. Bestand zuerst ausbuchen.'},409)
+                    db.execute('DELETE FROM items WHERE id=?',(iid,)); return self.send_json({'ok':True})
+                m=re.fullmatch(r'/api/locations/(\d+)',path)
+                if m:
+                    lid=int(m.group(1))
+                    if db.execute('SELECT 1 FROM locations WHERE parent_id=?',(lid,)).fetchone(): return self.send_json({'error':'Lagerort hat Unterlagerorte. Erst diese verschieben oder löschen.'},409)
+                    if db.execute('SELECT 1 FROM item_locations WHERE location_id=? AND quantity<>0',(lid,)).fetchone(): return self.send_json({'error':'Lagerort enthält noch Bestand.'},409)
+                    db.execute('DELETE FROM locations WHERE id=?',(lid,)); return self.send_json({'ok':True})
+                m=re.fullmatch(r'/api/items/(\d+)/documents/(\d+)',path)
+                if m:
+                    # Dokumentmetadaten löschen, Datei in Nextcloud bleibt bewusst erhalten.
+                    db.execute('DELETE FROM item_documents WHERE item_id=? AND id=?',(int(m.group(1)),int(m.group(2)))); return self.send_json({'ok':True})
+        except sqlite3.IntegrityError as e: return self.send_json({'error':str(e)},400)
+        return self.send_json({'error':'Nicht gefunden'},404)
+    def log_message(self,fmt,*args): print('WerkstattDB:',fmt%args,flush=True)
 
-    def log_message(self, fmt, *args):
-        print('WerkstattDB:', fmt % args, flush=True)
-
-
-if __name__ == '__main__':
-    init_db()
-    ThreadingHTTPServer(('0.0.0.0', 8099), Handler).serve_forever()
+if __name__=='__main__':
+    init_db(); ThreadingHTTPServer(('0.0.0.0',8099),Handler).serve_forever()
