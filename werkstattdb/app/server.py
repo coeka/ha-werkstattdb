@@ -335,10 +335,11 @@ class Handler(BaseHTTPRequestHandler):
                     raw=base64.b64decode(data['data'],validate=True)
                     if len(raw)>12_000_000: raise ValueError('Dokument ist größer als 12 MB.')
                     maker=db.execute('SELECT name FROM manufacturers WHERE id=?',(item['manufacturer_id'],)).fetchone() if item['manufacturer_id'] else None
-                    folder='Hersteller/'+(maker['name'] if maker else 'Ohne Hersteller')+'/'+item['name']
+                    safe_segment=lambda value: re.sub(r'[^A-Za-z0-9._ -]','_',str(value)).replace('..','_').strip(' .')[:80] or 'Unbenannt'
+                    folder='Hersteller/'+safe_segment(maker['name'] if maker else 'Ohne Hersteller')+'/'+safe_segment(item['name'])
                     ensure_dav_folder(folder)
                     fname=re.sub(r'[^A-Za-z0-9._ -]','_',Path(data.get('name','Dokument')).name)[:120] or 'Dokument'
-                    davpath=folder+'/'+fname
+                    davpath=folder+'/'+uuid.uuid4().hex[:8]+'_'+fname
                     dav_request('PUT',davpath,raw,data.get('content_type','application/octet-stream'))
                     cur=db.execute('INSERT INTO item_documents(item_id,name,doc_type,webdav_path,content_type,size) VALUES(?,?,?,?,?,?)',(iid,fname,data.get('doc_type','Sonstiges'),davpath,data.get('content_type',''),len(raw)))
                     return self.send_json({'id':cur.lastrowid,'name':fname,'webdav_path':davpath},201)
