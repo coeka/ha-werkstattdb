@@ -119,8 +119,6 @@ class Handler(BaseHTTPRequestHandler):
             filename, content_type = static_files[path]
             raw = (STATIC / filename).read_bytes()
             self.send_bytes(raw, content_type)
-            if path == '/sw.js':
-                self.send_header('Service-Worker-Allowed', './')
             return
         if path == '/api/health':
             self.send_json({'ok': True}); return
