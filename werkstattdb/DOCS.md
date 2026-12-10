@@ -87,3 +87,17 @@ Die Kennung eines Lagerorts ist so aufgebaut, dass dieselbe Kennung später auch
 - **NFC:** kurze Reichweite; iPhones können geeignete NFC-Tags lesen, die Nutzung durch eine Web-App ist auf iOS jedoch eingeschränkt. Für eine komfortable Integration ist später die Home-Assistant-App bzw. eine native iOS-Komponente zu prüfen.
 - **UHF-RFID:** benötigt üblicherweise ein separates Lesegerät. Ein solches Lesegerät kann später über WLAN oder eine Schnittstelle an Home Assistant angebunden werden.
 - QR, NFC und UHF-RFID sollen dieselbe dauerhafte Lagerortkennung verwenden, damit keine getrennten Lagerortdatensätze entstehen.
+
+
+## Version 0.1.5 – QR-Scanner
+
+- Über **Scannen** in der Kopfzeile wird der QR-Scanner geöffnet.
+- Nach dem Erkennen einer Lagerortkennung wird der Lagerort automatisch aufgelöst und in der Lagerortansicht geöffnet.
+- Angezeigt werden der vollständige hierarchische Lagerpfad sowie die am Ort gebuchten Artikel und Mengen.
+- Über **Bestand buchen** wird der Lagerort in der Buchungsmaske vorausgewählt. Artikel und Menge können dort gewählt und die Buchung wie gewohnt bestätigt werden.
+- Falls die Kamera nicht verfügbar ist, kann die Kennung (z. B. `WDB-LOC-…`) manuell eingegeben werden.
+- Die Scanner-Bibliothek ist lokal im App-Paket enthalten; für das Scannen muss keine externe QR-Scanner-Seite geöffnet werden.
+
+### Kamera-Berechtigung auf dem iPhone
+
+Der Browser erlaubt Kamerazugriff nur in einem sicheren Kontext. Für zuverlässiges Scannen muss Home Assistant daher über HTTPS geöffnet werden. Bei einer reinen lokalen HTTP-Adresse kann iOS die Kamera blockieren. In diesem Fall Home Assistant über eine eingerichtete HTTPS-Adresse öffnen oder die QR-Kennung manuell eingeben. Beim ersten Start muss Safari den Kamerazugriff erlauben.
