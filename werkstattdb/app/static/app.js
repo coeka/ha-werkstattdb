@@ -44,6 +44,39 @@ function updateCurrentStock() {
   const item = state.items.find(x => String(x.id) === $("stock-item").value);
   $("current-stock").textContent = item ? qty(item.stock) + " " + (item.unit || "Stück") : "–";
 }
+
+async function showLocation(id) {
+  try {
+    const data = await api("api/locations/" + id);
+    $("location-detail").hidden = false;
+    $("location-detail-title").textContent = data.location.name;
+    $("location-detail-items").innerHTML = data.items.length
+      ? '<div class="detail-table">' + data.items.map(item => '<div><span>' + esc(item.name) + '</span><strong>' + qty(item.quantity) + ' ' + esc(item.unit || "Stück") + '</strong></div>').join("") + '</div>'
+      : '<p class="hint">An diesem Lagerort ist aktuell kein Bestand gebucht.</p>';
+    $("location-detail").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } catch (error) { toast("Lagerort konnte nicht geladen werden: " + error.message); }
+}
+function printLocationQr(id) {
+  const loc = state.locations.find(x => x.id === id);
+  if (!loc) return;
+  const src = new URL("api/locations/" + id + "/qr.svg", document.baseURI).href;
+  const win = window.open("", "_blank", "width=440,height=520");
+  if (!win) { toast("Bitte Pop-ups für Home Assistant erlauben."); return; }
+  win.document.write('<!doctype html><html lang="de"><meta charset="utf-8"><title>WerkstattDB QR-Etikett</title><style>body{font-family:Arial,sans-serif;text-align:center;padding:24px}img{width:260px;height:260px}p{font-size:14px}@media print{button{display:none}}</style><h2>' + esc(loc.full_path || loc.name) + '</h2><img src="' + src + '" onload="setTimeout(()=>window.print(),300)"><p>WerkstattDB · Lagerort</p><button onclick="window.print()">Drucken</button></html>');
+  win.document.close();
+}
+$("print-all-qrs").addEventListener("click", () => {
+  if (!state.locations.length) { toast("Noch keine Lagerorte vorhanden."); return; }
+  const win = window.open("", "_blank", "width=850,height=700");
+  if (!win) { toast("Bitte Pop-ups für Home Assistant erlauben."); return; }
+  const labels = state.locations.map(loc => {
+    const src = new URL("api/locations/" + loc.id + "/qr.svg", document.baseURI).href;
+    return '<article><strong>' + esc(loc.full_path || loc.name) + '</strong><img src="' + src + '"><small>WerkstattDB</small></article>';
+  }).join("");
+  win.document.write('<!doctype html><html lang="de"><meta charset="utf-8"><title>WerkstattDB QR-Etiketten</title><style>body{font-family:Arial,sans-serif;display:grid;grid-template-columns:repeat(3,1fr);gap:16px}article{text-align:center;border:1px solid #ddd;padding:12px;break-inside:avoid}img{display:block;width:130px;height:130px;margin:8px auto}small{font-size:10px}@media print{button{display:none}}</style>' + labels + '<button onclick="window.print()">Drucken</button></html>');
+  win.document.close();
+});
+
 async function loadData() {
   setConnection(false, "Verbinde …");
   try {
@@ -53,7 +86,10 @@ async function loadData() {
     renderItems();
     fillSelect("stock-item", items, item => item.name + " · " + qty(item.stock) + " " + (item.unit || "Stück"));
     fillSelect("stock-location", locations, loc => loc.full_path || loc.name);
-    $("location-list").innerHTML = locations.length ? locations.map(loc => `<div class="location-row"><span>⌂</span><div>${esc(loc.full_path || loc.name)}</div></div>`).join("") : '<div class="empty">Noch keine Lagerorte angelegt.</div>';
+    $("location-list").innerHTML = locations.length ? locations.map(loc => '<div class="location-row"><span>⌂</span><div class="location-name">' + esc(loc.full_path || loc.name) + '</div><button class="small-action" data-location-detail="' + loc.id + '">Bestand</button></div>').join("") : '<div class="empty">Noch keine Lagerorte angelegt.</div>';
+    $("location-qrs").innerHTML = locations.length ? locations.map(loc => '<article class="qr-card"><strong>' + esc(loc.full_path || loc.name) + '</strong><img loading="lazy" src="' + new URL("api/locations/" + loc.id + "/qr.svg", document.baseURI) + '" alt="QR-Code"><small>' + esc(loc.qr_token || "") + '</small><button class="small-action" data-print-qr="' + loc.id + '">Etikett drucken</button></article>').join("") : '<div class="empty">Lege zuerst einen Lagerort an.</div>';
+    document.querySelectorAll("[data-location-detail]").forEach(button => button.addEventListener("click", () => showLocation(Number(button.dataset.locationDetail))));
+    document.querySelectorAll("[data-print-qr]").forEach(button => button.addEventListener("click", () => printLocationQr(Number(button.dataset.printQr))));
     updateCurrentStock(); setConnection(true, "Verbunden");
   } catch (error) {
     setConnection(false, "Nicht verbunden");
