@@ -2,7 +2,7 @@ name: WerkstattDB
 authors:
   - coeka
 url: https://github.com/coeka/ha-werkstattdb
-version: 0.3.3
+version: 0.3.4
 slug: werkstattdb
 description: Werkstattinventar mit NFC, Nextcloud und lokaler Spracheingabe
 startup: application
@@ -18,6 +18,10 @@ panel_title: WerkstattDB
 map:
   - addon_config:rw
 options:
+  assist_enabled: false
+  assist_token: ''
   database_path: /config/werkstattdb.db
 schema:
+  assist_enabled: bool
+  assist_token: password?
   database_path: str
