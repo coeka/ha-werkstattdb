@@ -1,0 +1,33 @@
+name: Validate WerkstattDB
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install Python dependencies
+        run: python -m pip install qrcode==8.2 PyYAML
+      - name: Compile Python backend
+        run: python -m py_compile werkstattdb/app/server.py
+      - name: Check JavaScript syntax
+        run: node --check werkstattdb/app/static/app.js
+      - name: Validate Home Assistant YAML
+        run: |
+          python - <<'PY'
+          import yaml
+          for path in ("werkstattdb/config.yaml", "werkstattdb/build.yaml"):
+              with open(path, encoding="utf-8") as f:
+                  yaml.safe_load(f)
+          PY
