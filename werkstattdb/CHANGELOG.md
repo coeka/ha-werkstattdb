@@ -1,7 +1,10 @@
 # Änderungsprotokoll
 
 ## 0.3.1
-- Lokale Offline-Spracherkennung mit Vosk ergänzt; kein Cloud-Abo und keine externe KI-API.
+- Lokale Offline-Spracherkennung mit Whisper.cpp ergänzt; kein Cloud-Abo und keine externe KI-API.
+- Das Whisper-Modell wird einmalig in den persistenten Add-on-Konfigurationsordner geladen; Aufnahmen werden temporär im Arbeitsspeicher verarbeitet und gelöscht.
+- Unbekannte Artikel werden deutlich markiert und müssen vor einer Neuanlage ausdrücklich ausgewählt werden.
+- Bereits vorhandene Hersteller können bei neuen Artikeln per Sprache erkannt und zugeordnet werden.
 - Bis zu fünf Artikel pro Aufnahme erfassen.
 - Erkannte Artikel, Menge, Einheit, Zugang/Entnahme und Lagerort werden vor der Buchung einzeln angezeigt und können korrigiert werden.
 - Erst nach ausdrücklicher Bestätigung werden Artikel angelegt und Bestände gebucht.
