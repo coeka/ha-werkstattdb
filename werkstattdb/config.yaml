@@ -2,9 +2,9 @@ name: WerkstattDB
 authors:
   - coeka
 url: https://github.com/coeka/ha-werkstattdb
-version: 0.1.6
+version: 0.3.0
 slug: werkstattdb
-description: Werkstattinventar, Lagerorte und Bestandsverwaltung
+description: Werkstattinventar, Lagerorte, Bestände, NFC und Nextcloud-Dokumente
 startup: application
 boot: auto
 init: false
