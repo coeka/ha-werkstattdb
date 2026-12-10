@@ -1,0 +1,10 @@
+language: de
+intents:
+  WerkstattDBBestand:
+    data:
+      - sentences:
+          - "Werkstatt Bestand [von] {artikel}"
+          - "Werkstatt wie viel[e] {artikel} habe ich"
+lists:
+  artikel:
+    wildcard: true
