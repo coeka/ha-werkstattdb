@@ -171,3 +171,46 @@ Die Datenbank kann NFC-Kennungen speichern und beim Auflösen wie QR-Kennungen b
 
 ## Nicht Bestandteil dieser Veröffentlichung
 Automatisierte Datenbank-Backups, Wiederherstellung und CSV-/Excel-Export sind bewusst nicht enthalten. Die aktive Datenbank liegt ausschließlich lokal auf Home Assistant. Vor dem Update sollte daher ein Home-Assistant-Backup erstellt werden.
+
+
+## Version 0.3.3 – Hersteller und hierarchische Lagerorte per Sprache
+
+Die Sprachaufnahme kann jetzt neben Artikelbuchungen auch neue Stammdaten erfassen. Du kannst mehrere Anweisungen in einer Aufnahme kombinieren. Die App verändert noch nichts, bevor du die Vorschau geprüft und **Alle Einträge bestätigen und buchen** gedrückt hast.
+
+### Beispiele für gesprochene Befehle
+
+- „Lege den Hersteller Bosch an.“
+- „Erstelle Hersteller Makita.“
+- „Lege Lagerort Werkstatt, Schrank 2, Fach 4 an.“
+- „Erstelle den Lagerort Fach 4 unter Schrank 2 unter Werkstatt.“
+- „Lege Hersteller Bosch an und erstelle Lagerort Werkstatt, Regal 1, Schublade 3.“
+
+### So wird die Lagerort-Hierarchie interpretiert
+
+Bei einer durch Kommas oder „dann“ getrennten Folge gilt die Reihenfolge **von oben nach unten**:
+
+\`Werkstatt, Schrank 2, Fach 4\`
+
+ergibt:
+
+- Werkstatt (oberste Ebene)
+  - Schrank 2 (liegt in Werkstatt)
+    - Fach 4 (liegt in Schrank 2)
+
+Mit dem Wort **„unter“** kannst du auch von innen nach außen sprechen:
+
+\`Fach 4 unter Schrank 2 unter Werkstatt\`
+
+Die App dreht diese Reihenfolge automatisch um und erstellt denselben Pfad. Du kannst in der Vorschau für jeden neuen Lagerort den übergeordneten Lagerort ändern oder einen bereits bestehenden Lagerort auswählen.
+
+### Prüfung und Sicherheit
+
+- Vorhandene Hersteller werden erkannt und nicht nochmals angelegt.
+- Vorhandene Lagerorte im passenden Hierarchiepfad werden wiederverwendet.
+- Neue Lagerorte erhalten automatisch eine QR-Kennung. Bereits vorhandene QR-Kennungen werden nicht verändert.
+- Die Vorschau zeigt alle neuen Hersteller und Lagerorte einzeln. Namen und Elternzuordnung lassen sich korrigieren.
+- Artikel, Hersteller, Lagerorte und Bestandsbuchungen können gemeinsam in einer Aufnahme vorbereitet werden.
+- Erst nach der ausdrücklichen Bestätigung werden neue Datensätze und Bestandsänderungen gespeichert.
+- Wenn ein Name oder die Zuordnung unklar erkannt wurde, bitte vor der Bestätigung korrigieren. Bei einer Bestandsentnahme wird weiterhin geprüft, ob am ausgewählten Lagerort genug Bestand vorhanden ist.
+
+Die Spracherkennung läuft weiterhin lokal über whisper.cpp auf Home Assistant. Für die Mikrofonaufnahme im iPhone-Browser ist HTTPS und eine Mikrofonfreigabe erforderlich.
