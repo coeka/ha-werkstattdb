@@ -58,3 +58,32 @@ WerkstattDB wird zunächst als installierbare Web-App (PWA) bereitgestellt, nich
 4. Das neue WerkstattDB-Symbol vom Home-Bildschirm starten.
 
 Die App benötigt eine Netzwerkverbindung zu Home Assistant; Offlinebetrieb ist nicht vorgesehen. Kamera-/QR-Funktionen und native iOS-Push-Mitteilungen sind in dieser Ausbaustufe noch nicht enthalten.
+
+
+## Version 0.1.4 – Lagerort-QR-Codes und WLAN
+
+- Jeder Lagerort bekommt beim Anlegen eine dauerhafte Kennung im Format `WDB-LOC-…`.
+- Bestehende Lagerorte erhalten beim ersten Start nach dem Update automatisch eine Kennung. Vorhandene Bestände und Lagerorte bleiben erhalten.
+- Unter **Lagerorte → QR-Etiketten** können QR-Codes einzeln oder gesammelt gedruckt werden.
+- Die Lagerortansicht kann den aktuell an diesem Ort gebuchten Bestand anzeigen.
+- Der QR-Code enthält absichtlich eine stabile interne Kennung und keine wechselnde Home-Assistant-Ingress-Adresse. Damit bleibt das Etikett auch nach Updates gültig.
+- In Version 0.1.4 ist die QR-Erzeugung und der Etikettendruck enthalten. Das direkte Öffnen des Lagerorts nach einem Scan mit der iPhone-Kamera bzw. ein integrierter Scanner ist noch der nächste Entwicklungsschritt.
+
+### Zugriff von mehreren Geräten im WLAN
+
+WerkstattDB läuft als App innerhalb von Home Assistant. Jedes Gerät im Heimnetz kann sie verwenden, wenn es Home Assistant über die lokale Netzwerkadresse erreicht und sich dort anmelden darf.
+
+1. Auf iPhone, iPad oder PC dieselbe Home-Assistant-Adresse im WLAN öffnen, z. B. die lokal eingerichtete HA-Adresse mit Port 8123.
+2. Mit einem Home-Assistant-Benutzer anmelden.
+3. WerkstattDB über die Home-Assistant-Seitenleiste öffnen.
+4. Auf dem iPhone kann die Seite aus Safari zum Home-Bildschirm hinzugefügt werden.
+
+Es wird bewusst kein ungeschützter zusätzlicher WerkstattDB-Port im WLAN freigegeben. Der Zugriff läuft über Home Assistant und dessen Anmeldung/Berechtigungen. Von außerhalb des Heimnetzes ist ein entsprechend sicher eingerichteter Fernzugriff auf Home Assistant erforderlich.
+
+### NFC und RFID
+
+Die Kennung eines Lagerorts ist so aufgebaut, dass dieselbe Kennung später auch auf einem NFC-Tag gespeichert werden kann. Ein NFC-Tag kann diese Kennung als NDEF-Text enthalten. Das Schreiben/Lesen solcher Tags direkt in der iPhone-Web-App ist in dieser Version noch nicht umgesetzt.
+
+- **NFC:** kurze Reichweite; iPhones können geeignete NFC-Tags lesen, die Nutzung durch eine Web-App ist auf iOS jedoch eingeschränkt. Für eine komfortable Integration ist später die Home-Assistant-App bzw. eine native iOS-Komponente zu prüfen.
+- **UHF-RFID:** benötigt üblicherweise ein separates Lesegerät. Ein solches Lesegerät kann später über WLAN oder eine Schnittstelle an Home Assistant angebunden werden.
+- QR, NFC und UHF-RFID sollen dieselbe dauerhafte Lagerortkennung verwenden, damit keine getrennten Lagerortdatensätze entstehen.
