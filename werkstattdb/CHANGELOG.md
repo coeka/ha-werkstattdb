@@ -1,20 +1,34 @@
 # Änderungsprotokoll
 
+## 0.3.1
+- Lokale Offline-Spracherkennung mit Vosk ergänzt; kein Cloud-Abo und keine externe KI-API.
+- Bis zu fünf Artikel pro Aufnahme erfassen.
+- Erkannte Artikel, Menge, Einheit, Zugang/Entnahme und Lagerort werden vor der Buchung einzeln angezeigt und können korrigiert werden.
+- Erst nach ausdrücklicher Bestätigung werden Artikel angelegt und Bestände gebucht.
+- Mikrofonaufnahme wird im Browser als WAV an Home Assistant übertragen; die Spracherkennung läuft lokal im Add-on.
+- PWA-Cache aktualisiert.
+
+## 0.3.0
+- Artikel vollständig anlegen, bearbeiten und löschen; Löschen nur ohne Restbestand.
+- Artikelstammdaten um Lieferant, Kategorie, Zustand, Mindestbestand, Fotos und Detailansicht erweitert.
+- Fotos für Artikel und Lagerorte; Bilddateien liegen im persistenten Add-on-Konfigurationsordner.
+- Hierarchische Lagerorte bearbeiten, verschieben und löschen; Zyklen und Löschen belegter Lagerorte werden verhindert.
+- NFC-Kennung je Lagerort speicherbar; QR- und NFC-Kennung werden über denselben Lagerortdatensatz aufgelöst.
+- Bestände zwischen Lagerorten umbuchen; Bewegungen werden an beiden Orten protokolliert.
+- Mindestbestandswarnungen, Bestandskorrekturen mit Buchungsgrund und Bewegungsverlauf.
+- Nextcloud-WebDAV-Verbindung, Dokument-Upload, Metadaten und Abruf aus der Artikeldetailansicht.
+- Bestehende SQLite-Datenbanken werden beim Start per Schema-Migration erweitert; vorhandene IDs und Bestände bleiben bestehen.
+
 ## 0.1.5
 - Integrierten QR-Scanner für iPhone und andere Kamerageräte ergänzt.
 - QR-Kennung kann alternativ manuell eingegeben werden.
-- QR-Kennungen werden serverseitig einem Lagerort zugeordnet; der vollständige Lagerpfad und der dort gebuchte Bestand werden geöffnet.
-- Direkter Wechsel von der Lagerortansicht zur Bestandsbuchung mit vorausgewähltem Lagerort.
-- QR-Scanner-Bibliothek lokal eingebunden, inklusive Apache-2.0-Lizenzdatei.
-
+- Lagerort wird mit Bestand geöffnet; direkte Bestandsbuchung ist möglich.
+- Scanner-Bibliothek lokal eingebunden, inklusive Apache-2.0-Lizenzdatei.
 
 ## 0.1.4
 - Dauerhafte, eindeutige QR-Kennung je Lagerort ergänzt; bestehende Lagerorte werden automatisch migriert.
 - QR-Codes als SVG bereitgestellt und Einzel-/Sammeldruck von Etiketten ergänzt.
-- Lagerort-Bestandsdetails in der Oberfläche ergänzt.
-- WLAN-Zugriff über Home Assistant und die RFID/NFC-Roadmap dokumentiert.
-- QR-Code-Bibliothek in das App-Image aufgenommen.
-
+- Lagerort-Bestandsdetails und WLAN-Zugriff über Home Assistant dokumentiert.
 
 ## 0.1.3
 - Lagerort-Auswahllisten zeigen den vollständigen hierarchischen Pfad.
@@ -26,7 +40,6 @@
 ## 0.1.1
 - Native Home-Assistant-App-Updates über die Supervisor-Versionierung dokumentiert.
 - Installations- und Funktionstest-Anleitung ergänzt.
-- Keine automatische Datenbankmigration oder produktive Freigabe in dieser Version.
 
 ## 0.1.0
 - Erste Prototypversion mit SQLite-Grundschema und einfacher Weboberfläche.
