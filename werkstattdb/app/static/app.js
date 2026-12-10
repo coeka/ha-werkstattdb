@@ -68,7 +68,7 @@ async function stopBatchVoice(){
   write(0,'RIFF');view.setUint32(4,36+length*2,true);write(8,'WAVE');write(12,'fmt ');view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);view.setUint32(24,16000,true);view.setUint32(28,32000,true);view.setUint16(32,2,true);view.setUint16(34,16,true);write(36,'data');view.setUint32(40,length*2,true);
   for(let i=0;i<length;i++){const pos=i*rate/16000,j=Math.floor(pos),frac=pos-j,a=samples[j]||0,b=samples[Math.min(j+1,samples.length-1)]||0,v=Math.max(-1,Math.min(1,a+(b-a)*frac));view.setInt16(44+i*2,v<0?v*32768:v*32767,true)}
   const bytes=new Uint8Array(pcm);let binary='';for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));
-  try{const result=await api('api/voice/preview',{method:'POST',body:JSON.stringify({audio:btoa(binary)})});voicePreviewData=result;$('voice-record-status').textContent='Erkannt: „'+result.transcript+'“';renderVoicePreview(result.items);$('voice-commit').hidden=false}
+  try{const result=await api('api/voice/preview',{method:'POST',body:JSON.stringify({audio:btoa(binary)})});voicePreviewData=result;$('voice-record-status').textContent='Erkannt: „'+result.transcript+'“';renderVoicePreview(result.items);renderVoiceAdminPreview(result);$('voice-commit').hidden=!(result.items.length||(result.manufacturers||[]).length||(result.locations||[]).length)}
   catch(e){$('voice-record-status').textContent='Spracherkennung fehlgeschlagen: '+e.message}
   finally{$('voice-start').disabled=false;$('voice-stop').disabled=true}
 }
@@ -79,15 +79,37 @@ function renderVoicePreview(entries){
   $('voice-preview').innerHTML=entries.map((x,i)=>'<article class="voice-entry '+(x.needs_review?'needs-review':'')+'" data-voice-entry="'+i+'"><strong>Artikel '+(i+1)+(x.needs_review?' · Angaben prüfen':(!x.item_id?' · NEU – nicht gefunden':''))+'</strong>'+(x.item_id?'':'<p class="voice-new-warning">Dieser Artikel wurde nicht im Bestand gefunden. Bitte einen vorhandenen Artikel auswählen oder ausdrücklich „Neuen Artikel anlegen“ wählen.</p>')+'<label>Artikel auswählen</label><select data-voice-item>'+itemOptions+'</select><label>Bezeichnung</label><input data-voice-name value="'+esc(x.item_name)+'"><div class="voice-grid"><div><label>Menge</label><input data-voice-qty type="number" min="0.01" step="0.01" value="'+(x.quantity??'')+'"></div><div><label>Einheit</label><input data-voice-unit value="'+esc(x.unit||'Stück')+'"></div></div><label>Bewegung</label><select data-voice-direction><option value="">Bitte wählen …</option><option value="in">Zugang</option><option value="out">Entnahme</option></select><label>Hersteller bei Neuanlage</label><select data-voice-maker>'+makerOptions+'</select><label>Lagerort</label><select data-voice-location>'+locOptions+'</select></article>').join('');
   document.querySelectorAll('[data-voice-entry]').forEach((row,i)=>{const x=entries[i],sel=row.querySelector('[data-voice-item]');sel.value=x.item_id?String(x.item_id):'';if(x.direction)row.querySelector('[data-voice-direction]').value=x.direction;if(x.location_id)row.querySelector('[data-voice-location]').value=String(x.location_id);if(x.manufacturer_id)row.querySelector('[data-voice-maker]').value=String(x.manufacturer_id);sel.onchange=()=>{const found=state.items.find(z=>String(z.id)===sel.value);if(found){row.querySelector('[data-voice-name]').value=found.name;row.querySelector('[data-voice-unit]').value=found.unit||'Stück'}}});
 }
+function renderVoiceAdminPreview(result){
+  const makers=result.manufacturers||[],locations=result.locations||[];
+  let html='';
+  if(makers.length){
+    html+='<h3>Neue Hersteller ('+makers.length+')</h3><p class="hint">Diese Hersteller werden erst nach deiner Bestätigung angelegt.</p>';
+    html+=makers.map((x,i)=>'<article class="voice-entry" data-voice-maker-entry="'+i+'"><label>Herstellername</label><input data-voice-maker-name value="'+esc(x.name)+'"></article>').join('');
+  }
+  if(locations.length){
+    html+='<h3>Neue Lagerorte – Hierarchie ('+locations.length+')</h3><p class="hint">Die Reihenfolge bildet den Lagerortpfad von oben nach unten. Beispiel: Werkstatt › Schrank 2 › Fach 4. Du kannst den übergeordneten Lagerort hier ändern.</p>';
+    const opts='<option value="">Oberster Lagerort (kein übergeordneter Ort)</option>'+state.locations.map(x=>'<option value="id:'+x.id+'">'+esc(x.full_path)+'</option>').join('')+locations.map(x=>'<option value="key:'+x.key+'">'+esc(x.full_path)+' (neu)</option>').join('');
+    html+=locations.map((x,i)=>'<article class="voice-entry" data-voice-location-entry="'+i+'" data-location-key="'+esc(x.key)+'"><label>Lagerortname</label><input data-voice-location-name value="'+esc(x.name)+'"><label>Übergeordneter Lagerort</label><select data-voice-location-parent>'+opts+'</select><small class="hint">Erkannter Pfad: '+esc(x.full_path)+'</small></article>').join('');
+  }
+  if(!html) return;
+  $('voice-preview').insertAdjacentHTML('beforeend','<section class="voice-admin-preview"><h3>Neue Stammdaten</h3>'+html+'</section>');
+  document.querySelectorAll('[data-voice-location-entry]').forEach((row,i)=>{
+    const x=locations[i],sel=row.querySelector('[data-voice-location-parent]');
+    if(x.parent_key)sel.value='key:'+x.parent_key;else if(x.parent_id)sel.value='id:'+x.parent_id;
+  });
+}
 $('voice-batch').onclick=()=>{$('voice-dialog').showModal();$('voice-record-status').textContent='Bereit. Aufnahme starten, bis zu fünf Artikel sprechen und anschließend prüfen.';$('voice-preview').innerHTML='';$('voice-commit').hidden=true;voicePreviewData=null};
 $('voice-close').onclick=()=>{$('voice-dialog').close()};
 $('voice-dialog').addEventListener('close',()=>{if(voiceStream)voiceStream.getTracks().forEach(t=>t.stop());if(voiceContext)voiceContext.close();voiceStream=null;voiceContext=null;voiceProcessor=null;voiceSource=null});
 $('voice-start').onclick=startBatchVoice;$('voice-stop').onclick=stopBatchVoice;
 $('voice-commit').onclick=async()=>{
   const entries=[...document.querySelectorAll('[data-voice-entry]')].map(row=>{const selected=row.querySelector('[data-voice-item]').value;return {item_id:selected&&selected!=='new'?Number(selected):null,create_new:selected==='new',manufacturer_id:Number(row.querySelector('[data-voice-maker]').value)||null,name:row.querySelector('[data-voice-name]').value.trim(),quantity:Number(row.querySelector('[data-voice-qty]').value),unit:row.querySelector('[data-voice-unit]').value.trim()||'Stück',direction:row.querySelector('[data-voice-direction]').value,location_id:Number(row.querySelector('[data-voice-location]').value)}});
-  if(entries.some(x=>!x.name||!x.quantity||!x.direction||!x.location_id||(!x.item_id&&!x.create_new))){toast('Bitte Artikel (vorhanden oder neu), Menge, Bewegung und Lagerort für jeden Eintrag auswählen.');return}
+  const manufacturers=[...document.querySelectorAll('[data-voice-maker-entry]')].map(row=>({name:row.querySelector('[data-voice-maker-name]').value.trim()}));
+  const locations=[...document.querySelectorAll('[data-voice-location-entry]')].map(row=>{const parent=row.querySelector('[data-voice-location-parent]').value;return {key:row.dataset.locationKey,name:row.querySelector('[data-voice-location-name]').value.trim(),parent_id:parent.startsWith('id:')?Number(parent.slice(3)):null,parent_key:parent.startsWith('key:')?parent.slice(4):null}});
+  if(entries.some(x=>!x.name||!x.quantity||!x.direction||!x.location_id||(!x.item_id&&!x.create_new))||manufacturers.some(x=>!x.name)||locations.some(x=>!x.name)){toast('Bitte alle Namen und die Angaben für jede Bestandsbuchung ergänzen.');return}
+  if(!entries.length&&!manufacturers.length&&!locations.length){toast('Es gibt keine neuen Einträge zum Speichern.');return}
   $('voice-commit').disabled=true;
-  try{const result=await api('api/voice/commit',{method:'POST',body:JSON.stringify({items:entries,transcript:voicePreviewData?.transcript||''})});$('voice-dialog').close();await loadData();toast(result.booked.length+' Sprachbuchung(en) gespeichert.')}
+  try{const result=await api('api/voice/commit',{method:'POST',body:JSON.stringify({items:entries,manufacturers,locations,transcript:voicePreviewData?.transcript||''})});$('voice-dialog').close();await loadData();toast(result.booked.length+' Buchung(en), '+result.manufacturers.length+' Hersteller und '+result.locations.length+' Lagerorte angelegt.')}
   catch(e){$('voice-record-status').textContent='Nicht gebucht: '+e.message}
   finally{$('voice-commit').disabled=false}
 };
