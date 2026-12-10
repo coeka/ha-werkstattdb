@@ -1,210 +1,50 @@
-const $ = (id) => document.getElementById(id);
-const state = { items: [], locations: [], manufacturers: [], direction: "in", pending: null, selectedLocationId: null };
-let qrScanner = null;
-let qrScanBusy = false;
-const api = async (path, options = {}) => {
-  const url = new URL(path.replace(/^\//, ""), document.baseURI);
-  const response = await fetch(url, { ...options, headers: { "Content-Type": "application/json", ...(options.headers || {}) } });
-  const raw = await response.text();
-  let data;
-  try { data = JSON.parse(raw); } catch { throw new Error("Ungültige Serverantwort (HTTP " + response.status + ")."); }
-  if (!response.ok) throw new Error(data.error || "Serverfehler " + response.status);
-  return data;
-};
-const esc = (value) => String(value ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
-const qty = value => new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 }).format(Number(value || 0));
-function toast(message) {
-  $("toast").textContent = message; $("toast").classList.add("show");
-  window.clearTimeout(toast.timer); toast.timer = window.setTimeout(() => $("toast").classList.remove("show"), 2800);
-}
-function setConnection(online, label) {
-  const el = $("connection"); el.className = "connection " + (online ? "online" : "offline");
-  el.lastChild.textContent = " " + label;
-}
-function showView(name) {
-  document.querySelectorAll(".view").forEach(el => el.classList.toggle("active", el.id === "view-" + name));
-  document.querySelectorAll("[data-view]").forEach(el => el.classList.toggle("active", el.dataset.view === name));
-  if (name === "stock") updateCurrentStock();
-}
-document.querySelectorAll("[data-view]").forEach(el => el.addEventListener("click", () => showView(el.dataset.view)));
-function renderItems() {
-  const term = $("search").value.trim().toLocaleLowerCase("de");
-  const matches = state.items.filter(item => [item.name, item.manufacturer, item.part_number, item.model].join(" ").toLocaleLowerCase("de").includes(term));
-  $("item-list").innerHTML = matches.length ? matches.map(item => `
-    <article class="item-card">
-      <div class="item-mark">▦</div>
-      <div class="item-main"><strong>${esc(item.name)}</strong><small>${esc([item.manufacturer, item.part_number].filter(Boolean).join(" · ") || item.item_type || "Artikel")}</small></div>
-      <div class="stock-pill"><strong>${qty(item.stock)}</strong><small>${esc(item.unit || "Stück")}</small></div>
-    </article>`).join("") : '<div class="empty">Keine passenden Artikel gefunden.</div>';
-}
-function fillSelect(id, rows, label) {
-  const el = $(id); const old = el.value;
-  el.innerHTML = rows.length ? rows.map(row => `<option value="${row.id}">${esc(label(row))}</option>`).join("") : '<option value="">Keine Einträge vorhanden</option>';
-  if (rows.some(row => String(row.id) === old)) el.value = old;
-}
-function updateCurrentStock() {
-  const item = state.items.find(x => String(x.id) === $("stock-item").value);
-  $("current-stock").textContent = item ? qty(item.stock) + " " + (item.unit || "Stück") : "–";
-}
-
-function renderLocation(data) {
-  state.selectedLocationId = data.location.id;
-  $("location-detail").hidden = false;
-  $("location-detail-title").textContent = data.location.full_path || data.location.name;
-  $("location-detail-items").innerHTML = data.items.length
-    ? '<div class="detail-table">' + data.items.map(item => '<div><span>' + esc(item.name) + '<small>' + esc(item.item_type || "Artikel") + '</small></span><strong>' + qty(item.quantity) + ' ' + esc(item.unit || "Stück") + '</strong></div>').join("") + '</div>'
-    : '<p class="hint">An diesem Lagerort ist aktuell kein Bestand gebucht.</p>';
-  $("location-detail").scrollIntoView({ behavior: "smooth", block: "nearest" });
-}
-async function showLocation(id) {
-  try { renderLocation(await api("api/locations/" + id)); }
-  catch (error) { toast("Lagerort konnte nicht geladen werden: " + error.message); }
-}
-async function stopQrScanner() {
-  const scanner = qrScanner;
-  qrScanner = null;
-  if (!scanner) return;
-  try { await scanner.stop(); } catch (_) {}
-  try { scanner.clear(); } catch (_) {}
-}
-async function resolveQrToken(rawValue) {
-  const token = String(rawValue || "").trim();
-  if (!token) { $("scan-status").textContent = "Bitte eine QR-Kennung eingeben oder scannen."; return; }
-  qrScanBusy = true;
-  $("scan-status").textContent = "QR-Code erkannt – Lagerort wird gesucht …";
-  await stopQrScanner();
-  try {
-    const data = await api("api/locations/resolve?token=" + encodeURIComponent(token));
-    $("scan-dialog").close();
-    showView("locations");
-    renderLocation(data);
-    toast("Lagerort geöffnet: " + (data.location.full_path || data.location.name));
-  } catch (error) {
-    qrScanBusy = false;
-    $("scan-status").textContent = error.message + " Bitte anderen Code scannen oder Kennung prüfen.";
-    $("scan-token").focus();
-  }
-}
-async function startQrScanner() {
-  qrScanBusy = false;
-  $("scan-status").textContent = "Kamera wird vorbereitet …";
-  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    $("scan-status").textContent = "Die Kamera benötigt eine sichere HTTPS-Verbindung. Öffne Home Assistant über seine HTTPS-Adresse oder gib die QR-Kennung unten ein.";
-    return;
-  }
-  if (!window.Html5Qrcode) {
-    $("scan-status").textContent = "Der QR-Scanner konnte nicht geladen werden. Prüfe die Internetverbindung oder gib die QR-Kennung unten ein.";
-    return;
-  }
-  try {
-    qrScanner = new Html5Qrcode("qr-reader");
-    await qrScanner.start(
-      { facingMode: "environment" },
-      { fps: 10, qrbox: { width: 230, height: 230 }, aspectRatio: 1 },
-      decodedText => { if (!qrScanBusy) resolveQrToken(decodedText); },
-      () => {}
-    );
-    $("scan-status").textContent = "Kamera aktiv – QR-Etikett in den Rahmen halten.";
-  } catch (error) {
-    await stopQrScanner();
-    $("scan-status").textContent = "Kamera nicht verfügbar (" + (error.message || error) + "). Bitte Kamerazugriff erlauben oder Kennung manuell eingeben.";
-  }
-}
-$("scan-open").addEventListener("click", () => {
-  $("scan-token").value = "";
-  $("scan-dialog").showModal();
-  startQrScanner();
-});
-$("scan-close").addEventListener("click", () => $("scan-dialog").close());
-$("scan-dialog").addEventListener("close", () => { qrScanBusy = true; stopQrScanner(); });
-$("scan-manual-submit").addEventListener("click", () => resolveQrToken($("scan-token").value));
-$("scan-token").addEventListener("keydown", event => { if (event.key === "Enter") resolveQrToken($("scan-token").value); });
-$("location-book").addEventListener("click", () => {
-  if (state.selectedLocationId) $("stock-location").value = String(state.selectedLocationId);
-  showView("stock");
-  updateCurrentStock();
-  $("stock-item").focus();
-});
-function printLocationQr(id) {
-  const loc = state.locations.find(x => x.id === id);
-  if (!loc) return;
-  const src = new URL("api/locations/" + id + "/qr.svg", document.baseURI).href;
-  const win = window.open("", "_blank", "width=440,height=520");
-  if (!win) { toast("Bitte Pop-ups für Home Assistant erlauben."); return; }
-  win.document.write('<!doctype html><html lang="de"><meta charset="utf-8"><title>WerkstattDB QR-Etikett</title><style>body{font-family:Arial,sans-serif;text-align:center;padding:24px}img{width:260px;height:260px}p{font-size:14px}@media print{button{display:none}}</style><h2>' + esc(loc.full_path || loc.name) + '</h2><img src="' + src + '" onload="setTimeout(()=>window.print(),300)"><p>WerkstattDB · Lagerort</p><button onclick="window.print()">Drucken</button></html>');
-  win.document.close();
-}
-$("print-all-qrs").addEventListener("click", () => {
-  if (!state.locations.length) { toast("Noch keine Lagerorte vorhanden."); return; }
-  const win = window.open("", "_blank", "width=850,height=700");
-  if (!win) { toast("Bitte Pop-ups für Home Assistant erlauben."); return; }
-  const labels = state.locations.map(loc => {
-    const src = new URL("api/locations/" + loc.id + "/qr.svg", document.baseURI).href;
-    return '<article><strong>' + esc(loc.full_path || loc.name) + '</strong><img src="' + src + '"><small>WerkstattDB</small></article>';
-  }).join("");
-  win.document.write('<!doctype html><html lang="de"><meta charset="utf-8"><title>WerkstattDB QR-Etiketten</title><style>body{font-family:Arial,sans-serif;display:grid;grid-template-columns:repeat(3,1fr);gap:16px}article{text-align:center;border:1px solid #ddd;padding:12px;break-inside:avoid}img{display:block;width:130px;height:130px;margin:8px auto}small{font-size:10px}@media print{button{display:none}}</style>' + labels + '<button onclick="window.print()">Drucken</button></html>');
-  win.document.close();
-});
-
-async function loadData() {
-  setConnection(false, "Verbinde …");
-  try {
-    const [items, locations, manufacturers] = await Promise.all([api("api/items"), api("api/locations"), api("api/manufacturers")]);
-    state.items = items; state.locations = locations; state.manufacturers = manufacturers;
-    $("stat-items").textContent = items.length; $("stat-makers").textContent = manufacturers.length; $("stat-locations").textContent = locations.length;
-    renderItems();
-    fillSelect("stock-item", items, item => item.name + " · " + qty(item.stock) + " " + (item.unit || "Stück"));
-    fillSelect("stock-location", locations, loc => loc.full_path || loc.name);
-    $("location-list").innerHTML = locations.length ? locations.map(loc => '<div class="location-row"><span>⌂</span><div class="location-name">' + esc(loc.full_path || loc.name) + '</div><button class="small-action" data-location-detail="' + loc.id + '">Bestand</button></div>').join("") : '<div class="empty">Noch keine Lagerorte angelegt.</div>';
-    $("location-qrs").innerHTML = locations.length ? locations.map(loc => '<article class="qr-card"><strong>' + esc(loc.full_path || loc.name) + '</strong><img loading="lazy" src="' + new URL("api/locations/" + loc.id + "/qr.svg", document.baseURI) + '" alt="QR-Code"><small>' + esc(loc.qr_token || "") + '</small><button class="small-action" data-print-qr="' + loc.id + '">Etikett drucken</button></article>').join("") : '<div class="empty">Lege zuerst einen Lagerort an.</div>';
-    document.querySelectorAll("[data-location-detail]").forEach(button => button.addEventListener("click", () => showLocation(Number(button.dataset.locationDetail))));
-    document.querySelectorAll("[data-print-qr]").forEach(button => button.addEventListener("click", () => printLocationQr(Number(button.dataset.printQr))));
-    updateCurrentStock(); setConnection(true, "Verbunden");
-  } catch (error) {
-    setConnection(false, "Nicht verbunden");
-    $("item-list").innerHTML = '<div class="empty">Backend nicht erreichbar.<br>' + esc(error.message) + '</div>';
-    toast(error.message);
-  }
-}
-$("search").addEventListener("input", renderItems);
-$("refresh").addEventListener("click", loadData);
-$("stock-item").addEventListener("change", updateCurrentStock);
-document.querySelectorAll("[data-direction]").forEach(button => button.addEventListener("click", () => {
-  state.direction = button.dataset.direction;
-  document.querySelectorAll("[data-direction]").forEach(el => el.classList.toggle("selected", el === button));
-}));
-$("stock-form").addEventListener("submit", event => {
-  event.preventDefault();
-  const amount = Number($("stock-delta").value);
-  const item = state.items.find(x => String(x.id) === $("stock-item").value);
-  const location = state.locations.find(x => String(x.id) === $("stock-location").value);
-  if (!item || !location || !Number.isFinite(amount) || amount <= 0) { $("stock-message").textContent = "Bitte Artikel, Lagerort und eine Menge größer 0 angeben."; return; }
-  const delta = state.direction === "in" ? amount : -amount;
-  const currentAtLocation = item.stock; // Backend prüft den tatsächlichen Lagerortbestand verbindlich.
-  state.pending = { item, location, delta, reason: $("stock-reason").value.trim() };
-  $("confirm-copy").textContent = (delta > 0 ? "Zugang von " : "Entnahme von ") + qty(amount) + " " + (item.unit || "Stück") + " für „" + item.name + "“ am Lagerort „" + (location.full_path || location.name) + "“ buchen?";
-  $("confirm-dialog").showModal();
-});
-$("confirm-dialog").addEventListener("close", async () => {
-  if ($("confirm-dialog").returnValue !== "confirm" || !state.pending) { state.pending = null; return; }
-  const p = state.pending; state.pending = null;
-  try {
-    const result = await api("api/stock", { method: "POST", body: JSON.stringify({ item_id: p.item.id, location_id: p.location.id, delta: p.delta, reason: p.reason }) });
-    $("stock-message").textContent = "Gebucht. Bestand an diesem Lagerort: " + qty(result.quantity) + " " + (p.item.unit || "Stück") + ".";
-    $("stock-form").reset(); state.direction = "in";
-    document.querySelectorAll("[data-direction]").forEach(el => el.classList.toggle("selected", el.dataset.direction === "in"));
-    await loadData(); toast("Bestandsbewegung gespeichert.");
-  } catch (error) { $("stock-message").textContent = "Nicht gebucht: " + error.message; }
-});
-$("voice").addEventListener("click", () => {
-  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Recognition) { $("voice-status").textContent = "Sprachsuche wird von diesem Browser nicht unterstützt. Bitte die Suche eintippen."; return; }
-  const recognition = new Recognition(); recognition.lang = "de-DE"; recognition.interimResults = false; recognition.maxAlternatives = 1;
-  $("voice-status").textContent = "Ich höre zu …";
-  recognition.onresult = event => { $("search").value = event.results[0][0].transcript; renderItems(); $("voice-status").textContent = "Gesucht nach: „" + $("search").value + "“"; };
-  recognition.onerror = event => { $("voice-status").textContent = "Spracherkennung: " + event.error; };
-  recognition.onend = () => { if ($("voice-status").textContent === "Ich höre zu …") $("voice-status").textContent = ""; };
-  recognition.start();
-});
-if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
+const $=id=>document.getElementById(id);
+const state={items:[],locations:[],manufacturers:[],suppliers:[],categories:[],direction:'in',pending:null,selectedLocationId:null,editingPhoto:''};
+let qrScanner=null,qrScanBusy=false;
+const api=async(path,options={})=>{const url=new URL(path.replace(/^\//,''),document.baseURI);const res=await fetch(url,{...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});const raw=await res.text();let data;try{data=JSON.parse(raw)}catch{throw new Error('Ungültige Serverantwort (HTTP '+res.status+').')}if(!res.ok)throw new Error(data.error||'Serverfehler '+res.status);return data};
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const qty=v=>new Intl.NumberFormat('de-DE',{maximumFractionDigits:2}).format(Number(v||0));
+function toast(msg){$('toast').textContent=msg;$('toast').classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').classList.remove('show'),3000)}
+function connection(ok,label){$('connection').className='connection '+(ok?'online':'offline');$('connection').lastChild.textContent=' '+label}
+function showView(name){document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',x.id==='view-'+name));document.querySelectorAll('[data-view]').forEach(x=>x.classList.toggle('active',x.dataset.view===name));if(name==='stock')updateStock()}
+document.querySelectorAll('[data-view]').forEach(x=>x.addEventListener('click',()=>showView(x.dataset.view)));
+function fillSelect(id,rows,label,blank=true){const el=$(id),old=el.value;el.innerHTML=(blank?'<option value="">— Bitte wählen —</option>':'')+rows.map(x=>'<option value="'+x.id+'">'+esc(label(x))+'</option>').join('');if(rows.some(x=>String(x.id)===old))el.value=old}
+function renderItems(){const term=$('search').value.trim().toLocaleLowerCase('de');const rows=state.items.filter(x=>[x.name,x.manufacturer,x.supplier,x.category,x.part_number,x.model,x.serial_number].join(' ').toLocaleLowerCase('de').includes(term));$('item-list').innerHTML=rows.length?rows.map(x=>{const low=Number(x.min_stock)>0&&Number(x.stock)<Number(x.min_stock);return '<article class="item-card clickable" data-item-detail="'+x.id+'"><div class="item-mark">'+(x.photo?'<img src="'+esc(x.photo)+'" alt="">':'▦')+'</div><div class="item-main"><strong>'+esc(x.name)+'</strong><small>'+esc([x.manufacturer,x.model,x.category].filter(Boolean).join(' · ')||x.item_type)+'</small>'+(low?'<small class="low-stock">Mindestbestand unterschritten · Soll '+qty(x.min_stock)+'</small>':'')+'</div><div class="stock-pill '+(low?'low-stock-pill':'')+'"><strong>'+qty(x.stock)+'</strong><small>'+esc(x.unit)+'</small></div></article>'}).join(''):'<div class="empty">Keine passenden Artikel gefunden.</div>';document.querySelectorAll('[data-item-detail]').forEach(el=>el.addEventListener('click',()=>showItem(Number(el.dataset.itemDetail))))}
+function updateStock(){const item=state.items.find(x=>String(x.id)===$('stock-item').value);$('current-stock').textContent=item?qty(item.stock)+' '+item.unit:'–'}
+function renderLocation(data){state.selectedLocationId=data.location.id;$('location-detail').hidden=false;$('location-detail-title').textContent=data.location.full_path||data.location.name;$('location-detail-items').innerHTML=data.items.length?'<div class="detail-table">'+data.items.map(x=>'<div><span>'+esc(x.name)+'<small>'+esc(x.item_type)+'</small></span><strong>'+qty(x.quantity)+' '+esc(x.unit)+'</strong></div>').join('')+'</div>':'<p class="hint">Kein Bestand an diesem Lagerort.</p>';$('location-detail').scrollIntoView({behavior:'smooth',block:'nearest'})}
+async function showLocation(id){try{renderLocation(await api('api/locations/'+id))}catch(e){toast(e.message)}}
+async function showItem(id){try{const d=await api('api/items/'+id),x=d.item;$('detail-title').textContent=x.name;$('detail-content').innerHTML=(x.photo?'<img class="detail-photo" src="'+esc(x.photo)+'" alt="">':'')+'<div class="detail-table">'+[['Typ',x.item_type],['Hersteller',x.manufacturer],['Modell',x.model],['Seriennummer',x.serial_number],['Artikelnummer',x.part_number],['Lieferant',x.supplier],['Kategorie',x.category],['Zustand',x.condition],['Mindestbestand',qty(x.min_stock)+' '+x.unit],['Beschreibung',x.description]].filter(z=>z[1]).map(z=>'<div><span>'+esc(z[0])+'</span><strong>'+esc(z[1])+'</strong></div>').join('')+'</div><h3>Lagerorte</h3>'+(d.locations.length?'<div class="detail-table">'+d.locations.map(l=>'<div><span>'+esc(state.locations.find(z=>z.id===l.location_id)?.full_path||l.location_name)+'</span><strong>'+qty(l.quantity)+' '+esc(x.unit)+'</strong></div>').join('')+'</div>':'<p class="hint">Noch keinem Lagerort zugeordnet.</p>')+'<h3>Dokumente</h3><div id="docs-list">'+(d.documents.length?d.documents.map(doc=>'<div class="document-row"><span>'+esc(doc.name)+'<small>'+esc(doc.doc_type)+' · '+new Date(doc.created_at+'Z').toLocaleDateString('de-DE')+'</small></span><button class="small-action" data-doc-delete="'+doc.id+'" data-item="'+id+'">Eintrag entfernen</button></div>').join(''):'<p class="hint">Noch keine Dokumente.</p>')+'</div><label class="upload-label">Dokument zu Nextcloud hinzufügen<input id="doc-file" type="file"></label><select id="doc-type"><option>Bedienungsanleitung</option><option>Datenblatt</option><option>Technische Zeichnung</option><option>Sicherheitsdatenblatt</option><option>Rechnung</option><option>Garantie</option><option>Reparatur</option><option>Sonstiges</option></select><button id="doc-upload" class="secondary-button">In Nextcloud hochladen</button><p id="doc-message" class="form-message"></p><div class="dialog-actions"><button id="detail-edit" class="primary-button">Bearbeiten</button><button id="detail-book" class="secondary-button">Bestand buchen</button></div>';$('detail-dialog').showModal();$('detail-close').onclick=()=>$('detail-dialog').close();$('detail-edit').onclick=()=>{$('detail-dialog').close();openItemForm(x)};$('detail-book').onclick=()=>{$('detail-dialog').close();$('stock-item').value=String(id);showView('stock')};$('doc-upload').onclick=()=>uploadDocument(id);document.querySelectorAll('[data-doc-delete]').forEach(b=>b.onclick=async()=>{if(!confirm('Nur den Eintrag in WerkstattDB entfernen? Die Datei in Nextcloud bleibt erhalten.'))return;await api('api/items/'+id+'/documents/'+b.dataset.docDelete,{method:'DELETE'});showItem(id)});}catch(e){toast(e.message)}}
+function options(){fillSelect('item-maker',state.manufacturers,x=>x.name);fillSelect('item-supplier',state.suppliers,x=>x.name);fillSelect('item-category',state.categories,x=>x.name);fillSelect('location-parent',state.locations.filter(x=>String(x.id)!==$('location-id').value),x=>x.full_path||x.name)}
+function openItemForm(x=null){$('item-form').reset();$('item-id').value=x?.id||'';$('item-dialog-title').textContent=x?'Artikel bearbeiten':'Neuen Artikel anlegen';options();$('item-name').value=x?.name||'';$('item-type').value=x?.item_type||'Werkzeug';$('item-maker').value=x?.manufacturer_id||'';$('item-supplier').value=x?.supplier_id||'';$('item-category').value=x?.category_id||'';$('item-model').value=x?.model||'';$('item-serial').value=x?.serial_number||'';$('item-part').value=x?.part_number||'';$('item-unit').value=x?.unit||'Stück';$('item-min').value=x?.min_stock||0;$('item-condition').value=x?.condition||'Gut';$('item-description').value=x?.description||'';state.editingPhoto=x?.photo||'';$('item-photo-preview').hidden=!state.editingPhoto;if(state.editingPhoto)$('item-photo-preview').src=state.editingPhoto;$('item-delete').hidden=!x;$('edit-dialog').showModal()}
+$('new-item').onclick=()=>openItemForm();$('item-close').onclick=()=>$('edit-dialog').close();
+async function fileData(file){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=reject;r.readAsDataURL(file)})}
+$('item-photo').onchange=async()=>{const f=$('item-photo').files[0];if(!f)return;try{const d=await api('api/media',{method:'POST',body:JSON.stringify({data:await fileData(f),content_type:f.type})});state.editingPhoto=d.url;$('item-photo-preview').src=d.url;$('item-photo-preview').hidden=false}catch(e){$('item-message').textContent=e.message}};
+$('item-form').onsubmit=async e=>{e.preventDefault();try{const id=$('item-id').value;const d={name:$('item-name').value.trim(),item_type:$('item-type').value,manufacturer_id:$('item-maker').value||null,supplier_id:$('item-supplier').value||null,category_id:$('item-category').value||null,model:$('item-model').value,serial_number:$('item-serial').value,part_number:$('item-part').value,unit:$('item-unit').value||'Stück',min_stock:Number($('item-min').value||0),condition:$('item-condition').value,description:$('item-description').value,photo:state.editingPhoto};await api(id?'api/items/'+id:'api/items',{method:id?'PUT':'POST',body:JSON.stringify(d)});$('edit-dialog').close();await loadData();toast('Artikel gespeichert.')}catch(err){$('item-message').textContent=err.message}};
+$('item-delete').onclick=async()=>{const id=$('item-id').value;if(!id||!confirm('Artikel wirklich löschen? Das ist nur ohne Restbestand möglich.'))return;try{await api('api/items/'+id,{method:'DELETE'});$('edit-dialog').close();await loadData();toast('Artikel gelöscht.')}catch(e){$('item-message').textContent=e.message}};
+$('new-location').onclick=()=>openLocationForm();$('location-close').onclick=()=>$('location-dialog').close();
+function openLocationForm(x=null){$('location-form').reset();$('location-id').value=x?.id||'';$('location-dialog-title').textContent=x?'Lagerort bearbeiten':'Neuen Lagerort anlegen';options();$('location-name').value=x?.name||'';$('location-parent').value=x?.parent_id||'';$('location-desc').value=x?.description||'';$('location-nfc').value=x?.nfc_uid||'';$('location-delete').hidden=!x;$('location-dialog').showModal()}
+$('location-edit').onclick=()=>{const x=state.locations.find(z=>z.id===state.selectedLocationId);if(x)openLocationForm(x)};
+$('location-form').onsubmit=async e=>{e.preventDefault();const id=$('location-id').value;try{const d={name:$('location-name').value.trim(),parent_id:$('location-parent').value||null,description:$('location-desc').value,nfc_uid:$('location-nfc').value.trim()};await api(id?'api/locations/'+id:'api/locations',{method:id?'PUT':'POST',body:JSON.stringify(d)});$('location-dialog').close();await loadData();toast('Lagerort gespeichert.');if(id)showLocation(Number(id))}catch(e){$('location-message').textContent=e.message}};
+$('location-delete').onclick=async()=>{const id=$('location-id').value;if(!id||!confirm('Lagerort löschen? Nur leere Lagerorte ohne Unterorte können gelöscht werden.'))return;try{await api('api/locations/'+id,{method:'DELETE'});$('location-dialog').close();$('location-detail').hidden=true;await loadData()}catch(e){$('location-message').textContent=e.message}};
+$('maker-form').onsubmit=async e=>{e.preventDefault();try{await api('api/manufacturers',{method:'POST',body:JSON.stringify({name:$('maker-name').value})});$('maker-name').value='';await loadData()}catch(e){toast(e.message)}};
+$('category-form').onsubmit=async e=>{e.preventDefault();try{await api('api/categories',{method:'POST',body:JSON.stringify({name:$('category-name').value})});$('category-name').value='';await loadData()}catch(e){toast(e.message)}};
+$('supplier-form').onsubmit=async e=>{e.preventDefault();try{await api('api/suppliers',{method:'POST',body:JSON.stringify({name:$('supplier-name').value,email:$('supplier-email').value,phone:$('supplier-phone').value,website:$('supplier-web').value})});e.target.reset();await loadData()}catch(e){toast(e.message)}};
+$('stock-item').onchange=updateStock;
+document.querySelectorAll('[data-direction]').forEach(b=>b.onclick=()=>{state.direction=b.dataset.direction;document.querySelectorAll('[data-direction]').forEach(x=>x.classList.toggle('selected',x===b))});
+$('stock-form').onsubmit=e=>{e.preventDefault();const item=state.items.find(x=>String(x.id)===$('stock-item').value),loc=state.locations.find(x=>String(x.id)===$('stock-location').value),n=Number($('stock-delta').value);if(!item||!loc||!Number.isFinite(n)||n<=0){$('stock-message').textContent='Bitte Artikel, Lagerort und Menge angeben.';return}const delta=state.direction==='in'?n:-n;state.pending={item,loc,delta,reason:$('stock-reason').value};$('confirm-copy').textContent=(delta>0?'Zugang von ':'Entnahme von ')+qty(n)+' '+item.unit+' für „'+item.name+'“ an „'+(loc.full_path||loc.name)+'“ buchen?';$('confirm-dialog').showModal()};
+$('confirm-dialog').addEventListener('close',async()=>{if($('confirm-dialog').returnValue!=='confirm'||!state.pending){state.pending=null;return}const p=state.pending;state.pending=null;try{await api('api/stock',{method:'POST',body:JSON.stringify({item_id:p.item.id,location_id:p.loc.id,delta:p.delta,reason:p.reason})});$('stock-message').textContent='Bestandsbewegung gespeichert.';$('stock-form').reset();state.direction='in';await loadData()}catch(e){$('stock-message').textContent=e.message}});
+$('transfer-form').onsubmit=async e=>{e.preventDefault();try{await api('api/stock/transfer',{method:'POST',body:JSON.stringify({item_id:$('transfer-item').value,from_location_id:$('transfer-from').value,to_location_id:$('transfer-to').value,quantity:Number($('transfer-qty').value),reason:$('transfer-reason').value})});$('transfer-message').textContent='Umbuchung erfolgreich.';e.target.reset();await loadData()}catch(e){$('transfer-message').textContent=e.message}};
+async function uploadDocument(id){const f=$('doc-file').files[0];if(!f){$('doc-message').textContent='Bitte zuerst eine Datei auswählen.';return}const b=$('doc-upload');b.disabled=true;$('doc-message').textContent='Lade zu Nextcloud hoch …';try{await api('api/nextcloud/document',{method:'POST',body:JSON.stringify({item_id:id,name:f.name,content_type:f.type||'application/octet-stream',doc_type:$('doc-type').value,data:await fileData(f)})});$('doc-message').textContent='Dokument in Nextcloud gespeichert.';showItem(id)}catch(e){$('doc-message').textContent=e.message}finally{b.disabled=false}}
+$('nextcloud-form').onsubmit=async e=>{e.preventDefault();const d={nextcloud_url:$('nc-url').value,nextcloud_user:$('nc-user').value,nextcloud_folder:$('nc-folder').value};if($('nc-password').value)d.nextcloud_password=$('nc-password').value;try{await api('api/settings',{method:'POST',body:JSON.stringify(d)});$('nc-password').value='';$('nc-message').textContent='Einstellungen gespeichert.'}catch(e){$('nc-message').textContent=e.message}};
+$('nc-test').onclick=async()=>{try{const d={nextcloud_url:$('nc-url').value,nextcloud_user:$('nc-user').value,nextcloud_folder:$('nc-folder').value};if($('nc-password').value)d.nextcloud_password=$('nc-password').value;await api('api/settings',{method:'POST',body:JSON.stringify(d)});await api('api/nextcloud/test',{method:'POST',body:'{}'});$('nc-message').textContent='Verbindung erfolgreich.'}catch(e){$('nc-message').textContent=e.message}};
+async function stopScanner(){const s=qrScanner;qrScanner=null;if(s){try{await s.stop()}catch{}try{s.clear()}catch{}}}
+async function resolveToken(v){const token=String(v||'').trim();if(!token)return;qrScanBusy=true;$('scan-status').textContent='Kennung wird gesucht …';await stopScanner();try{const d=await api('api/locations/resolve?token='+encodeURIComponent(token));$('scan-dialog').close();showView('locations');renderLocation(d);toast('Lagerort geöffnet.')}catch(e){qrScanBusy=false;$('scan-status').textContent=e.message}}
+async function startScanner(){qrScanBusy=false;if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){$('scan-status').textContent='Kamera benötigt HTTPS. Alternativ Kennung manuell eingeben.';return}if(!window.Html5Qrcode){$('scan-status').textContent='Scanner nicht geladen. Kennung manuell eingeben.';return}try{qrScanner=new Html5Qrcode('qr-reader');await qrScanner.start({facingMode:'environment'},{fps:10,qrbox:{width:230,height:230}},v=>{if(!qrScanBusy)resolveToken(v)},()=>{});$('scan-status').textContent='QR-Code in den Rahmen halten.'}catch(e){await stopScanner();$('scan-status').textContent='Kamera nicht verfügbar: '+e.message}}
+$('scan-open').onclick=()=>{$('scan-token').value='';$('scan-dialog').showModal();startScanner()};$('scan-close').onclick=()=>$('scan-dialog').close();$('scan-dialog').addEventListener('close',()=>{qrScanBusy=true;stopScanner()});$('scan-manual-submit').onclick=()=>resolveToken($('scan-token').value);$('scan-token').onkeydown=e=>{if(e.key==='Enter')resolveToken($('scan-token').value)};
+$('location-book').onclick=()=>{$('stock-location').value=String(state.selectedLocationId);showView('stock')};
+function printQr(id){const l=state.locations.find(x=>x.id===id);if(!l)return;const w=window.open('','_blank');if(!w)return toast('Pop-ups erlauben.');const src=new URL('api/locations/'+id+'/qr.svg',document.baseURI).href;w.document.write('<html><meta charset="utf-8"><style>body{text-align:center;font-family:Arial}img{width:240px}</style><h2>'+esc(l.full_path||l.name)+'</h2><img src="'+src+'" onload="window.print()"><p>WerkstattDB · '+esc(l.qr_token)+'</p></html>');w.document.close()}
+$('print-all-qrs').onclick=()=>{const w=window.open('','_blank');if(!w)return toast('Pop-ups erlauben.');const html=state.locations.map(l=>'<article><b>'+esc(l.full_path||l.name)+'</b><img src="'+new URL('api/locations/'+l.id+'/qr.svg',document.baseURI).href+'"><small>'+esc(l.qr_token)+'</small></article>').join('');w.document.write('<html><meta charset="utf-8"><style>body{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;font-family:Arial}article{text-align:center;border:1px solid #ddd;padding:12px;break-inside:avoid}img{display:block;width:130px;margin:8px auto}</style>'+html+'<script>window.onload=()=>window.print()<\/script></html>');w.document.close()};
+async function loadData(){connection(false,'Verbinde …');try{const [items,locations,manufacturers,suppliers,categories,moves,cfg]=await Promise.all(['api/items','api/locations','api/manufacturers','api/suppliers','api/categories','api/stock','api/settings'].map(api));Object.assign(state,{items,locations,manufacturers,suppliers,categories});$('stat-items').textContent=items.length;$('stat-makers').textContent=manufacturers.length;$('stat-locations').textContent=locations.length;renderItems();fillSelect('stock-item',items,x=>x.name+' · '+qty(x.stock)+' '+x.unit);fillSelect('transfer-item',items,x=>x.name);fillSelect('stock-location',locations,x=>x.full_path);fillSelect('transfer-from',locations,x=>x.full_path);fillSelect('transfer-to',locations,x=>x.full_path);$('location-list').innerHTML=locations.length?locations.map(l=>'<div class="location-row"><span>⌂</span><div class="location-name">'+esc(l.full_path)+'</div><button class="small-action" data-loc-open="'+l.id+'">Bestand</button><button class="small-action" data-loc-edit="'+l.id+'">Edit</button></div>').join(''):'<div class="empty">Noch keine Lagerorte.</div>';$('location-qrs').innerHTML=locations.map(l=>'<article class="qr-card"><strong>'+esc(l.full_path)+'</strong><img loading="lazy" src="'+new URL('api/locations/'+l.id+'/qr.svg',document.baseURI)+'"><small>'+esc(l.qr_token)+'<br>'+esc(l.nfc_uid||'Kein NFC-Tag zugeordnet')+'</small><button class="small-action" data-print-qr="'+l.id+'">Etikett drucken</button></article>').join('');document.querySelectorAll('[data-loc-open]').forEach(b=>b.onclick=()=>showLocation(Number(b.dataset.locOpen)));document.querySelectorAll('[data-loc-edit]').forEach(b=>b.onclick=()=>openLocationForm(locations.find(l=>l.id===Number(b.dataset.locEdit))));document.querySelectorAll('[data-print-qr]').forEach(b=>b.onclick=()=>printQr(Number(b.dataset.printQr)));$('maker-list').innerHTML=manufacturers.map(x=>'<span class="chip">'+esc(x.name)+'</span>').join('');$('category-list').innerHTML=categories.map(x=>'<span class="chip">'+esc(x.name)+'</span>').join('');$('supplier-list').innerHTML=suppliers.map(x=>'<span class="chip">'+esc(x.name)+'</span>').join('');$('movement-list').innerHTML=moves.length?moves.slice(0,30).map(m=>'<div class="movement-row"><span>'+esc(m.item_name)+'<small>'+esc(m.location_name)+' · '+esc(m.reason||'')+'</small></span><strong class="'+(m.delta<0?'negative':'positive')+'">'+(m.delta>0?'+':'')+qty(m.delta)+'</strong></div>').join(''):'<p class="hint">Noch keine Buchungen.</p>';if(cfg.nextcloud_url)$('nc-url').value=cfg.nextcloud_url;if(cfg.nextcloud_user)$('nc-user').value=cfg.nextcloud_user;if(cfg.nextcloud_folder)$('nc-folder').value=cfg.nextcloud_folder;updateStock();connection(true,'Verbunden')}catch(e){connection(false,'Nicht verbunden');$('item-list').innerHTML='<div class="empty">Backend nicht erreichbar: '+esc(e.message)+'</div>';toast(e.message)}}
+$('search').oninput=renderItems;$('voice').onclick=()=>{const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R){$('voice-status').textContent='Sprachsuche wird nicht unterstützt.';return}const r=new R();r.lang='de-DE';r.onresult=e=>{$('search').value=e.results[0][0].transcript;renderItems()};r.onerror=e=>$('voice-status').textContent='Spracherkennung: '+e.error;r.start();$('voice-status').textContent='Ich höre zu …'};
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
 loadData();
