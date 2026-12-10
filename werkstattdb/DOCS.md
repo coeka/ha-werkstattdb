@@ -101,3 +101,18 @@ Die Kennung eines Lagerorts ist so aufgebaut, dass dieselbe Kennung später auch
 ### Kamera-Berechtigung auf dem iPhone
 
 Der Browser erlaubt Kamerazugriff nur in einem sicheren Kontext. Für zuverlässiges Scannen muss Home Assistant daher über HTTPS geöffnet werden. Bei einer reinen lokalen HTTP-Adresse kann iOS die Kamera blockieren. In diesem Fall Home Assistant über eine eingerichtete HTTPS-Adresse öffnen oder die QR-Kennung manuell eingeben. Beim ersten Start muss Safari den Kamerazugriff erlauben.
+
+
+## Version 0.1.6 – Offline-Sprachaufnahme und Sammelbuchung
+
+- Die iPhone-Web-App kann bis zu fünf Artikel in einer Aufnahme erfassen.
+- Die Audioaufnahme wird im Browser in ein einheitliches Audioformat umgewandelt und nur zur lokalen Verarbeitung an das Add-on übertragen.
+- Die Spracherkennung läuft lokal mit Whisper.cpp auf dem Raspberry Pi. Es wird kein OpenAI-Konto, API-Schlüssel oder KI-Abo benötigt.
+- Beim ersten Aufruf lädt WerkstattDB einmalig das deutsche Mehrsprachenmodell (ca. 75 MB) in den persistenten Add-on-Konfigurationsordner. Dafür ist beim ersten Start eine Internetverbindung erforderlich. Danach erfolgt die Transkription offline.
+- Die temporäre Audiodatei wird im Arbeitsspeicher verarbeitet und anschließend gelöscht. Es werden keine Sprachaufnahmen archiviert.
+- Die erkannte Liste wird gegen Artikel und Lagerorte abgeglichen. Vorhandene Artikel können ausgewählt werden; unbekannte Artikel sind ausdrücklich als mögliche Neuanlage markiert.
+- Für jeden Eintrag müssen Artikel bzw. Neuanlage, Menge, Zugang/Entnahme und Lagerort geprüft werden. Erst nach der Sammelbestätigung werden die Buchungen gespeichert.
+- Die Engine wird beim Add-on-Build aus Whisper.cpp kompiliert. Der erste Build kann daher deutlich länger dauern als ein normales Update.
+- Für Mikrofonzugriff muss Home Assistant im iPhone-Browser über HTTPS geöffnet werden. Bei fehlendem Mikrofonzugriff kann der erkannte Text auch manuell in das Textfeld eingegeben werden.
+
+**Hinweis:** Die Spracherkennung ist lokal, die regelbasierte Zuordnung ist bewusst vorsichtig. Fachbegriffe, Artikelbezeichnungen und gesprochene Lagerorte sollten zunächst mit Testbuchungen geprüft werden. Bei unklaren Angaben darf nicht gebucht werden.
