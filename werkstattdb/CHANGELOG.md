@@ -1,5 +1,14 @@
 # Änderungsprotokoll
 
+## 0.3.3
+- Spracheingabe kann neue Hersteller erkennen, zur Prüfung anzeigen und erst nach Bestätigung anlegen.
+- Spracheingabe kann hierarchische Lagerorte in einer Aufnahme anlegen, z. B. „Werkstatt, Schrank 2, Fach 4“.
+- Alternativ wird die umgekehrte Form „Fach 4 unter Schrank 2 unter Werkstatt“ verstanden.
+- Bereits vorhandene Lagerorte und Hersteller werden erkannt und nicht doppelt angelegt.
+- Für jeden neuen Lagerort wird der übergeordnete Ort in der Vorschau angezeigt und kann vor dem Speichern geändert werden.
+- Hersteller, Lagerorte und bis zu fünf Artikel-/Bestandsaktionen können gemeinsam geprüft und in einem Bestätigungsschritt gespeichert werden.
+- Jeder neue Lagerort erhält automatisch eine dauerhafte QR-Kennung; bestehende Hierarchie und QR-Kennungen bleiben erhalten.
+
 ## 0.3.2
 - Unbekannte Artikel werden in der Sprachvorschau deutlich als Neuanlage markiert.
 - Neuanlagen müssen ausdrücklich ausgewählt werden; bestehende Artikel werden vor versehentlichen Dubletten geschützt.
