@@ -90,53 +90,52 @@ def ensure_dav_folder(path):
             if 'HTTP 405' not in str(e) and 'HTTP 409' not in str(e): raise
 
 
-VOICE_MODEL=DATA/'vosk-model-small-de-0.15'
-_voice_model=None
+VOICE_MODEL=DATA/'ggml-tiny.bin'
+WHISPER_BIN=Path('/usr/local/bin/whisper-cli')
 
 def get_voice_model():
-    global _voice_model
-    if _voice_model is not None: return _voice_model
-    try:
-        from vosk import Model
-    except ImportError:
-        raise ValueError('Die lokale Spracherkennung ist in diesem Add-on-Image noch nicht installiert. Bitte das Add-on aktualisieren und neu bauen.')
-    if not (VOICE_MODEL/'am').exists():
-        import zipfile
-        archive=DATA/'vosk-model-small-de-0.15.zip'
-        url='https://alphacephei.com/vosk/models/vosk-model-small-de-0.15.zip'
-        print('WerkstattDB: Lade deutsches Offline-Sprachmodell einmalig herunter …',flush=True)
-        req=Request(url,headers={'User-Agent':'WerkstattDB/0.1.6'})
-        with urlopen(req,timeout=180) as response, open(archive,'wb') as target:
-            while True:
-                chunk=response.read(1024*1024)
-                if not chunk: break
-                target.write(chunk)
-        with zipfile.ZipFile(archive) as z:
-            for member in z.namelist():
-                if member.startswith('vosk-model-small-de-0.15/') and '..' not in Path(member).parts:
-                    z.extract(member,DATA)
-        archive.unlink(missing_ok=True)
-    if not (VOICE_MODEL/'am').exists(): raise ValueError('Das deutsche Sprachmodell konnte nicht vollständig installiert werden.')
-    from vosk import Model
-    _voice_model=Model(str(VOICE_MODEL))
-    return _voice_model
+    if not WHISPER_BIN.exists():
+        raise ValueError('Die lokale Sprachengine fehlt im Add-on-Image. Bitte das Add-on neu bauen bzw. aktualisieren.')
+    if not VOICE_MODEL.exists():
+        url='https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin?download=true'
+        print('WerkstattDB: Lade deutsches Offline-Sprachmodell einmalig herunter (ca. 75 MB) …',flush=True)
+        try:
+            req=Request(url,headers={'User-Agent':'WerkstattDB/0.1.6'})
+            with urlopen(req,timeout=240) as response, open(VOICE_MODEL,'wb') as target:
+                while True:
+                    chunk=response.read(1024*1024)
+                    if not chunk: break
+                    target.write(chunk)
+        except Exception:
+            VOICE_MODEL.unlink(missing_ok=True)
+            raise ValueError('Das Offline-Sprachmodell konnte nicht geladen werden. Prüfe die Internetverbindung und versuche es erneut.')
+    if VOICE_MODEL.stat().st_size<50_000_000:
+        VOICE_MODEL.unlink(missing_ok=True)
+        raise ValueError('Das Offline-Sprachmodell ist unvollständig. Bitte erneut versuchen.')
+    return VOICE_MODEL
 
 def transcribe_wav(raw):
-    import wave
+    import wave, tempfile, subprocess
     if len(raw)>8_000_000: raise ValueError('Die Sprachaufnahme ist zu groß (maximal 8 MB).')
     try:
         with wave.open(BytesIO(raw),'rb') as wav:
             if wav.getnchannels()!=1 or wav.getsampwidth()!=2 or wav.getframerate()!=16000 or wav.getcomptype()!='NONE':
                 raise ValueError('Audioformat ungültig. Bitte Aufnahme erneut starten.')
-            frames=wav.readframes(wav.getnframes())
+            if wav.getnframes()>16000*120: raise ValueError('Die Aufnahme darf höchstens zwei Minuten lang sein.')
     except (wave.Error,EOFError) as e:
         raise ValueError('Die Audioaufnahme konnte nicht gelesen werden.') from e
-    from vosk import KaldiRecognizer
-    rec=KaldiRecognizer(get_voice_model(),16000)
-    rec.SetWords(False)
-    rec.AcceptWaveform(frames)
-    result=json.loads(rec.FinalResult())
-    return str(result.get('text','')).strip()
+    model=get_voice_model()
+    temp_path=None
+    try:
+        with tempfile.NamedTemporaryFile(dir='/dev/shm',suffix='.wav',delete=False) as temp:
+            temp.write(raw); temp_path=temp.name
+        result=subprocess.run([str(WHISPER_BIN),'-m',str(model),'-f',temp_path,'-l','de','-nt','-np','-t','3'],capture_output=True,text=True,timeout=240)
+        if result.returncode!=0: raise ValueError('Die lokale Spracherkennung ist fehlgeschlagen: '+(result.stderr[-500:] or 'unbekannter Fehler'))
+        return result.stdout.strip()
+    except subprocess.TimeoutExpired as e:
+        raise ValueError('Die Spracherkennung hat zu lange gedauert. Bitte kürzer sprechen und erneut versuchen.') from e
+    finally:
+        if temp_path: Path(temp_path).unlink(missing_ok=True)
 
 def voice_preview(db, transcript):
     locations=loc_rows(db)
