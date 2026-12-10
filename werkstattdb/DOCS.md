@@ -39,3 +39,22 @@ Für Entwickler: Bei jeder Veröffentlichung die Versionsnummer in `werkstattdb/
 ## Entwicklungsstatus und Sicherheit
 
 Dies ist ein früher Prototyp. Noch nicht produktiv einsetzen. Vor einem realen Einsatz müssen insbesondere HAOS-Build und Ingress, Authentifizierung, Datenbankmigrationen, Backup/Wiederherstellung und Nextcloud-Anbindung getestet werden. Keine echten Bestands- oder Kundendaten für erste Tests verwenden.
+
+## Lagerorte, Bestände und Stammdaten (Version 0.1.3)
+
+- Lagerorte werden in Auswahlfeldern mit vollständigem Pfad dargestellt, z. B. `Werkstatt › Schrank A › Schublade 2`.
+- Hersteller können umbenannt werden; Website und Notizen lassen sich bearbeiten.
+- Artikelstammdaten können bearbeitet werden.
+- Bestände werden je Artikel und Lagerort über positive oder negative Bewegungen geändert. Eine Entnahme, die einen negativen Bestand erzeugen würde, wird verhindert.
+- Die letzten Bestandsbewegungen sind in der Oberfläche einsehbar.
+
+## iPhone / iOS
+
+WerkstattDB wird zunächst als installierbare Web-App (PWA) bereitgestellt, nicht als native App aus dem App Store. Auf dem iPhone:
+
+1. WerkstattDB in **Safari** über die Home-Assistant-Seitenleiste öffnen.
+2. **Teilen** antippen.
+3. **Zum Home-Bildschirm** wählen und hinzufügen.
+4. Das neue WerkstattDB-Symbol vom Home-Bildschirm starten.
+
+Die App benötigt eine Netzwerkverbindung zu Home Assistant; Offlinebetrieb ist nicht vorgesehen. Kamera-/QR-Funktionen und native iOS-Push-Mitteilungen sind in dieser Ausbaustufe noch nicht enthalten.
