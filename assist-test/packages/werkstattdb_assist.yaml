@@ -1,0 +1,20 @@
+rest_command:
+  werkstattdb_stock:
+    url: "http://REPLACE_ADDON_HOST:8100/stock?q={{ artikel | urlencode }}"
+    method: GET
+    headers:
+      Authorization: !secret werkstattdb_assist_authorization
+    timeout: 10
+
+intent_script:
+  WerkstattDBBestand:
+    action:
+      - action: rest_command.werkstattdb_stock
+        data:
+          artikel: "{{ artikel }}"
+        response_variable: result
+        continue_on_error: true
+      - stop: "Bestandsabfrage abgeschlossen"
+        response_variable: result
+    speech:
+      text: "{{ action_response.content.speech if action_response is defined and action_response.status | default(0) == 200 else 'WerkstattDB ist derzeit nicht erreichbar.' }}"
