@@ -1,5 +1,13 @@
 # Änderungsprotokoll
 
+## 0.1.5
+- Integrierten QR-Scanner für iPhone und andere Kamerageräte ergänzt.
+- QR-Kennung kann alternativ manuell eingegeben werden.
+- QR-Kennungen werden serverseitig einem Lagerort zugeordnet; der vollständige Lagerpfad und der dort gebuchte Bestand werden geöffnet.
+- Direkter Wechsel von der Lagerortansicht zur Bestandsbuchung mit vorausgewähltem Lagerort.
+- QR-Scanner-Bibliothek lokal eingebunden, inklusive Apache-2.0-Lizenzdatei.
+
+
 ## 0.1.4
 - Dauerhafte, eindeutige QR-Kennung je Lagerort ergänzt; bestehende Lagerorte werden automatisch migriert.
 - QR-Codes als SVG bereitgestellt und Einzel-/Sammeldruck von Etiketten ergänzt.
