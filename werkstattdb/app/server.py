@@ -146,6 +146,7 @@ def voice_preview(db, transcript):
     words={'ein':1,'eine':1,'einen':1,'zwei':2,'drei':3,'vier':4,'fünf':5,'sechs':6,'sieben':7,'acht':8,'neun':9,'zehn':10}
     out=[]
     for segment in segments:
+        segment=re.sub(r'^artikel\\s+(?:eins|zwei|drei|vier|fünf|1|2|3|4|5)\\s*[:,-]?\\s*','',segment,flags=re.I)
         low=segment.casefold()
         qty_match=re.search(r'(?<![\w])([0-9]+(?:[,.][0-9]+)?|ein|eine|einen|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn)(?![\w])',low)
         quantity=None
