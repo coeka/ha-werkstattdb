@@ -1,0 +1,24 @@
+name: WerkstattDB
+authors:
+  - coeka
+url: https://github.com/coeka/ha-werkstattdb
+version: 0.1.0
+slug: werkstattdb
+description: Werkstattinventar, Lagerorte und Bestandsverwaltung
+startup: application
+boot: auto
+init: false
+arch:
+  - amd64
+  - aarch64
+  - armv7
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:toolbox
+panel_title: WerkstattDB
+map:
+  - addon_config:rw
+options:
+  database_path: /config/werkstattdb.db
+schema:
+  database_path: str
