@@ -214,7 +214,7 @@ def voice_admin_preview(db, transcript):
 
 
 def is_voice_admin_command(segment):
-    return bool(re.search(r'\b(?:lege|erstelle|erzeuge|füge\s+hinzu)\s+(?:einen?\s+)?(?:hersteller|lagerort)\b',segment,re.I))
+    return bool(re.search(r'\b(?:lege|erstelle|erzeuge|füge\s+hinzu)\s+(?:(?:einen?|den|die|das)\s+)?(?:hersteller|lagerort)\b',segment,re.I))
 
 
 class Handler(BaseHTTPRequestHandler):
