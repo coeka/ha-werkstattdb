@@ -141,9 +141,9 @@ def voice_preview(db, transcript):
     locations=loc_rows(db)
     items=[dict(x) for x in db.execute('SELECT id,name,unit FROM items ORDER BY name')]
     manufacturers=[dict(x) for x in db.execute('SELECT id,name FROM manufacturers ORDER BY name')]
-    segments=[x.strip(' ,') for x in re.split(r'[;!?]+|(?<=\.)\s+|(?=\bartikel\s+(?:eins|zwei|drei|vier|fünf|1|2|3|4|5)\b)',transcript,flags=re.I) if x.strip(' ,')]
+    segments=[x.strip(' ,') for x in re.split(r'[;!?]+|(?<=\.)\s+|(?=\bartikel\s+(?:eins|zwei|drei|vier|fünf|1|2|3|4|5)\b)',transcript,flags=re.I) if x.strip(' ,') and not is_voice_admin_command(x)]
     if len(segments)>5: raise ValueError('Bitte höchstens fünf Artikel pro Aufnahme sprechen. Erkannt wurden '+str(len(segments))+'.')
-    if not segments: raise ValueError('Es wurde kein verständlicher Text erkannt.')
+    if not segments: return []
     words={'ein':1,'eine':1,'einen':1,'zwei':2,'drei':3,'vier':4,'fünf':5,'sechs':6,'sieben':7,'acht':8,'neun':9,'zehn':10}
     out=[]
     for segment in segments:
@@ -170,6 +170,51 @@ def voice_preview(db, transcript):
         name=matched['name'] if matched else cleaned
         out.append({'source':segment,'item_id':matched['id'] if matched else None,'item_name':name,'new_item':not bool(matched),'quantity':quantity,'unit':matched['unit'] if matched else unit,'manufacturer_id':maker['id'] if maker and not matched else None,'manufacturer_name':maker['name'] if maker and not matched else '', 'direction':direction,'location_id':location['id'] if location else None,'location_name':location['full_path'] if location else '', 'needs_review':not (name and quantity and direction and location)})
     return out
+
+
+def voice_admin_preview(db, transcript):
+    """Erkennt ausdrücklich formulierte Hersteller- und Lagerort-Neuanlagen."""
+    manufacturers=[dict(r) for r in db.execute('SELECT id,name FROM manufacturers ORDER BY name')]
+    existing_locations=loc_rows(db)
+    maker_names={x['name'].casefold():x for x in manufacturers}
+    maker_proposals=[]
+    location_proposals=[]
+    command_re=re.compile(r'(?:lege|erstelle|erzeuge|füge\s+hinzu)\s+(?:einen?\s+)?(hersteller|lagerort)\s+(.+?)\s+(?:neu\s+)?(?:an|ab)',re.I)
+    commands=re.split(r'[;!?]+|(?<=\.)\s+|(?=\s+(?:und\s+)?(?:lege|erstelle|erzeuge|füge\s+hinzu)\s+(?:einen?\s+)?(?:hersteller|lagerort)\b)',transcript,flags=re.I)
+    for command in commands:
+        m=command_re.search(command.strip())
+        if not m: continue
+        kind,value=m.group(1).casefold(),m.group(2).strip(' ,.')
+        if kind=='hersteller':
+            name=re.sub(r'\s+',' ',value).strip()
+            if name and name.casefold() not in maker_names and not any(x['name'].casefold()==name.casefold() for x in maker_proposals):
+                maker_proposals.append({'name':name,'existing':False})
+            continue
+        if re.search(r'\s+unter\s+',value,re.I):
+            parts=[x.strip(' ,.') for x in re.split(r'\s+unter\s+',value,flags=re.I)][::-1]
+        else:
+            parts=[x.strip(' ,.') for x in re.split(r'\s*(?:›|>|/|,\s*(?:dann\s*)?)\s*',value) if x.strip(' ,.')]
+        if not parts or len(parts)>8: continue
+        parent_id=None; parent_key=None; parent_path=''
+        for part in parts:
+            full=(parent_path+' › ' if parent_path else '')+part
+            found=next((x for x in existing_locations if x['full_path'].casefold()==full.casefold()),None)
+            if found:
+                parent_id=found['id']; parent_key=None; parent_path=found['full_path']; continue
+            proposal=next((x for x in location_proposals if x['full_path'].casefold()==full.casefold()),None)
+            if proposal:
+                parent_id=None; parent_key=proposal['key']; parent_path=proposal['full_path']; continue
+            found=next((x for x in existing_locations if x['name'].casefold()==part.casefold() and x['parent_id']==parent_id),None)
+            if found:
+                parent_id=found['id']; parent_key=None; parent_path=found['full_path']; continue
+            key='voice-location-'+str(len(location_proposals)+1)
+            location_proposals.append({'key':key,'name':part,'parent_id':parent_id,'parent_key':parent_key,'parent_path':parent_path,'full_path':full,'existing':False})
+            parent_id=None; parent_key=key; parent_path=full
+    return {'manufacturers':maker_proposals,'locations':location_proposals}
+
+
+def is_voice_admin_command(segment):
+    return bool(re.search(r'\b(?:lege|erstelle|erzeuge|füge\s+hinzu)\s+(?:einen?\s+)?(?:hersteller|lagerort)\b',segment,re.I))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -290,11 +335,36 @@ class Handler(BaseHTTPRequestHandler):
                     audio=base64.b64decode(data.get('audio',''),validate=True)
                     transcript=transcribe_wav(audio)
                     if not transcript: raise ValueError('Keine Sprache erkannt. Bitte deutlicher sprechen und erneut versuchen.')
-                    return self.send_json({'transcript':transcript,'items':voice_preview(db,transcript)})
+                    admin=voice_admin_preview(db,transcript)
+                    return self.send_json({'transcript':transcript,'items':voice_preview(db,transcript),'manufacturers':admin['manufacturers'],'locations':admin['locations']})
                 if path=='/api/voice/commit':
                     entries=data.get('items',[])
-                    if not isinstance(entries,list) or not entries or len(entries)>5: raise ValueError('Bitte ein bis fünf Artikel bestätigen.')
+                    makers=data.get('manufacturers',[]); locations=data.get('locations',[])
+                    if not isinstance(entries,list) or len(entries)>5 or not isinstance(makers,list) or not isinstance(locations,list) or len(makers)>10 or len(locations)>20 or not (entries or makers or locations): raise ValueError('Bitte mindestens eine gültige Sprachaktion prüfen und bestätigen.')
                     results=[]
+                    created_makers=[]; created_locations=[]; location_ids={}
+                    for maker in makers:
+                        name=str(maker.get('name','')).strip()
+                        if not name: raise ValueError('Herstellername fehlt.')
+                        existing=db.execute('SELECT id FROM manufacturers WHERE lower(name)=lower(?)',(name,)).fetchone()
+                        if existing: raise ValueError('Der Hersteller „'+name+'“ existiert bereits. Bitte aus der Liste auswählen oder die Neuanlage entfernen.')
+                        cur=db.execute('INSERT INTO manufacturers(name,website,notes) VALUES(?,?,?)',(name,'','Über Spracheingabe angelegt.'))
+                        created_makers.append({'id':cur.lastrowid,'name':name})
+                    for loc in locations:
+                        name=str(loc.get('name','')).strip(); key=str(loc.get('key','')).strip()
+                        if not name or not key or key in location_ids: raise ValueError('Ungültiger neuer Lagerort.')
+                        parent_id=int(loc.get('parent_id') or 0) or None
+                        parent_key=str(loc.get('parent_key') or '')
+                        if parent_key:
+                            if parent_key not in location_ids: raise ValueError('Die Lagerort-Hierarchie ist fehlerhaft: übergeordneter neuer Lagerort fehlt.')
+                            parent_id=location_ids[parent_key]
+                        if parent_id and not db.execute('SELECT 1 FROM locations WHERE id=?',(parent_id,)).fetchone() and parent_id not in location_ids.values(): raise ValueError('Übergeordneter Lagerort existiert nicht.')
+                        duplicate=db.execute('SELECT 1 FROM locations WHERE lower(name)=lower(?) AND parent_id IS ?',(name,parent_id)).fetchone()
+                        if duplicate: raise ValueError('Der Lagerort „'+name+'“ existiert unter diesem übergeordneten Lagerort bereits.')
+                        token='WDB-LOC-'+uuid.uuid4().hex
+                        cur=db.execute('INSERT INTO locations(name,parent_id,description,notes,qr_token,nfc_uid,photo) VALUES(?,?,?,?,?,?,?)',(name,parent_id,'','Über Spracheingabe angelegt.',token,'',''))
+                        location_ids[key]=cur.lastrowid
+                        created_locations.append({'id':cur.lastrowid,'name':name,'parent_id':parent_id,'qr_token':token})
                     for entry in entries:
                         name=str(entry.get('name','')).strip()
                         quantity=float(entry.get('quantity') or 0)
@@ -322,7 +392,7 @@ class Handler(BaseHTTPRequestHandler):
                         db.execute('INSERT INTO item_locations(item_id,location_id,quantity) VALUES(?,?,?) ON CONFLICT(item_id,location_id) DO UPDATE SET quantity=excluded.quantity',(item_id,location_id,max(0,new)))
                         db.execute('INSERT INTO stock_movements(item_id,location_id,delta,reason) VALUES(?,?,?,?)',(item_id,location_id,delta,'Sprachbuchung: '+str(data.get('transcript',''))[:240]))
                         results.append({'item_id':item_id,'name':name or db.execute('SELECT name FROM items WHERE id=?',(item_id,)).fetchone()['name'],'quantity':quantity,'direction':direction})
-                    return self.send_json({'ok':True,'booked':results},201)
+                    return self.send_json({'ok':True,'booked':results,'manufacturers':created_makers,'locations':created_locations},201)
                 if path=='/api/nextcloud/test':
                     dav_request('MKCOL','')
                     return self.send_json({'ok':True,'message':'Nextcloud WebDAV erreichbar.'})
