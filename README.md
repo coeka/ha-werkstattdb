@@ -17,7 +17,7 @@ Die Installations- und Testanleitung steht in [werkstattdb/DOCS.md](werkstattdb/
 - Werkzeuge, Verbrauchsmaterialien, Hersteller und Lieferanten verwalten
 - Hierarchische Lagerorte und Bestände je Lagerort
 - Bestandsbewegungen, Ausleihe und Wartung
-- QR-Codes und druckbare Etiketten
+- QR-Codes und druckbare Lagerort-Etiketten (ab 0.1.4)
 - Dokumente über Nextcloud/WebDAV verwalten
 - Lokale SQLite-Datenbank mit geprüften Backups
 - Home Assistant Assist-Anbindung
