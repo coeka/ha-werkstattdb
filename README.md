@@ -2,34 +2,38 @@
 
 Home-Assistant-App zur Verwaltung von Werkzeugen, Materialien, Lagerorten und Werkstattbestand.
 
-> **Entwicklungsstand: früher Prototyp – nicht produktiv einsetzen.** Noch nicht auf einer realen HAOS-Installation validiert.
+> **Entwicklungsstand: umfangreicher Prototyp 0.3.1.** Noch nicht auf einer realen HAOS-Installation und auf allen Zielarchitekturen validiert. Vor dem produktiven Einsatz unbedingt mit Testdaten prüfen.
 
-## Erste Schritte
+## Funktionen
 
-Die App läuft auf Home Assistant OS und wird über das Home-Assistant-App-Repository installiert:
+- Artikelverwaltung mit Hersteller, Lieferant, Kategorie, Modell, Seriennummer, Zustand, Mindestbestand und Fotos
+- Hierarchische Lagerorte mit Fotos, QR-Codes und gespeicherten NFC-Kennungen
+- Bestände pro Lagerort, Zugang/Entnahme, Inventurkorrektur, Umbuchung und Bewegungsverlauf
+- Integrierter iPhone-QR-Scanner
+- Lokale Spracheingabe für bis zu fünf Artikel pro Aufnahme; Vosk statt Cloud-Abo
+- Dokumente je Artikel über Nextcloud/WebDAV hochladen und abrufen
+- SQLite-Datenbank lokal auf Home Assistant; kein SQLite-Sync über Nextcloud
+- Installierbare iPhone-PWA; Online-Verbindung zu Home Assistant erforderlich
 
-`https://github.com/coeka/ha-werkstattdb`
+## Installation
 
-Die Installations- und Testanleitung steht in [werkstattdb/DOCS.md](werkstattdb/DOCS.md).
+Repository in Home Assistant unter **Einstellungen → Apps → Repositories** hinzufügen:
 
-## Geplante Funktionen
+https://github.com/coeka/ha-werkstattdb
 
-- Werkzeuge, Verbrauchsmaterialien, Hersteller und Lieferanten verwalten
-- Hierarchische Lagerorte und Bestände je Lagerort
-- Bestandsbewegungen, Ausleihe und Wartung
-- QR-Codes, druckbare Lagerort-Etiketten und integrierter QR-Scanner (ab 0.1.5)
-- Dokumente über Nextcloud/WebDAV verwalten
-- Lokale SQLite-Datenbank mit geprüften Backups
-- Home Assistant Assist-Anbindung
+Installations-, Funktions- und Updateanleitung: [werkstattdb/DOCS.md](werkstattdb/DOCS.md).
 
-## Native Updatefunktion
+## Version
 
-Updates werden über den Home-Assistant-Supervisor bereitgestellt. Bei jeder Veröffentlichung wird die Versionsnummer in `werkstattdb/config.yaml` erhöht. Home Assistant zeigt anschließend ein verfügbares App-Update an. Details: [Dokumentation](werkstattdb/DOCS.md#native-home-assistant-updates).
+Aktuelle App-Version: **0.3.1**. Updates erfolgen über den Home-Assistant-Supervisor.
 
-## Zielplattform
+## Noch nicht enthalten
 
-Home Assistant OS. Einzelbenutzerbetrieb, Online-Weboberfläche/PWA. Bild-/KI-Erkennung ist zunächst nicht Bestandteil.
+- Automatisierte Datenbank-Backups, Wiederherstellung und CSV-/Excel-Export
+- Native iOS-App und direktes Web-NFC-Schreiben/Lesen in Safari
+- UHF-RFID-Hardwareintegration
+- Home Assistant Assist-Intent-Integration
 
-## Sicherheit und Status
+## Datenhaltung und Sicherheit
 
-Die aktuelle Prototypversion benötigt vor produktivem Einsatz unter anderem eine Prüfung von Ingress/Zugriffsschutz, HAOS-Build, Datenbankmigrationen sowie Backup und Wiederherstellung. Für erste Tests nur Testdaten verwenden.
+Die SQLite-Datenbank und Fotos liegen im persistenten App-Konfigurationsordner. Dokumente werden optional zu Nextcloud übertragen. Das Nextcloud-App-Passwort wird lokal in der Datenbank gespeichert. Keine echten Bestandsdaten verwenden, bevor HAOS-Installation, Datenbankmigration, Ingress und Nextcloud-Verbindung praktisch getestet wurden. Vor Updates ein Home-Assistant-Backup erstellen.
