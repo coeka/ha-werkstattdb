@@ -140,6 +140,7 @@ def transcribe_wav(raw):
 def voice_preview(db, transcript):
     locations=loc_rows(db)
     items=[dict(x) for x in db.execute('SELECT id,name,unit FROM items ORDER BY name')]
+    manufacturers=[dict(x) for x in db.execute('SELECT id,name FROM manufacturers ORDER BY name')]
     segments=[x.strip(' ,') for x in re.split(r'[;.!?]+|(?=\bartikel\s+(?:eins|zwei|drei|vier|fünf|1|2|3|4|5)\b)',transcript,flags=re.I) if x.strip(' ,')]
     if len(segments)>5: raise ValueError('Bitte höchstens fünf Artikel pro Aufnahme sprechen. Erkannt wurden '+str(len(segments))+'.')
     if not segments: raise ValueError('Es wurde kein verständlicher Text erkannt.')
@@ -158,13 +159,15 @@ def voice_preview(db, transcript):
         direction='out' if re.search(r'\b(entnahme|entnehmen|verbrauch|raus|ausbuchen)\b',low) else ('in' if re.search(r'\b(zugang|zugangsbuchung|einlagern|auffüllen|auffuellen|rein|buchen)\b',low) else '')
         location=next((x for x in sorted(locations,key=lambda a:len(a['full_path']),reverse=True) if x['full_path'].casefold() in low or x['name'].casefold() in low),None)
         matched=next((x for x in sorted(items,key=lambda a:len(a['name']),reverse=True) if x['name'].casefold() in low),None)
+        maker=next((x for x in sorted(manufacturers,key=lambda a:len(a['name']),reverse=True) if x['name'].casefold() in low),None)
         cleaned=segment
         if qty_match: cleaned=cleaned[:qty_match.start()]+' '+cleaned[qty_match.end():]
         cleaned=re.sub(r'\b(stück|stk|packungen?|pakete?|rollen?|meter|liter|kg|gramm|paar|sätze?|zugang|zugangsbuchung|einlagern|auffüllen|auffuellen|entnahme|entnehmen|verbrauch|raus|ausbuchen|rein|buchen|im|in|am|aus|von|für|fuer|artikel|nummer|eins|zwei|drei|vier|fünf|1|2|3|4|5)\b',' ',cleaned,flags=re.I)
         if location: cleaned=re.sub(re.escape(location['full_path']), ' ', cleaned, flags=re.I); cleaned=re.sub(re.escape(location['name']), ' ', cleaned, flags=re.I)
+        if maker: cleaned=re.sub(re.escape(maker['name']), ' ', cleaned, flags=re.I)
         cleaned=re.sub(r'\s+',' ',cleaned).strip(' ,.-')
         name=matched['name'] if matched else cleaned
-        out.append({'source':segment,'item_id':matched['id'] if matched else None,'item_name':name,'new_item':not bool(matched),'quantity':quantity,'unit':matched['unit'] if matched else unit,'direction':direction,'location_id':location['id'] if location else None,'location_name':location['full_path'] if location else '', 'needs_review':not (name and quantity and direction and location)})
+        out.append({'source':segment,'item_id':matched['id'] if matched else None,'item_name':name,'new_item':not bool(matched),'quantity':quantity,'unit':matched['unit'] if matched else unit,'manufacturer_id':maker['id'] if maker and not matched else None,'manufacturer_name':maker['name'] if maker and not matched else '', 'direction':direction,'location_id':location['id'] if location else None,'location_name':location['full_path'] if location else '', 'needs_review':not (name and quantity and direction and location)})
     return out
 
 
