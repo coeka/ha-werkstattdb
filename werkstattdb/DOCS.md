@@ -160,8 +160,8 @@ Die aktive SQLite-Datenbank bleibt lokal auf Home Assistant. Sie wird ausdrückl
 
 - Das Mikrofon-Symbol neben der Suche öffnet die Spracheingabe für mehrere Artikel.
 - Bis zu fünf Artikel können in einer Aufnahme genannt werden. Sinnvoll ist eine Formulierung wie: „Drei Packungen Holzschrauben Zugang im Regal A; zwei Bohrer Entnahme aus Schrank B.“
-- Die Aufnahme wird als WAV an das lokale Home-Assistant-Add-on gesendet. Die Erkennung erfolgt mit Vosk auf dem Home-Assistant-Gerät; es wird kein Cloud-KI-Abo verwendet.
-- Beim ersten Gebrauch lädt WerkstattDB das deutsche Sprachmodell einmalig herunter. Dafür ist Internetzugriff erforderlich; danach läuft die Erkennung lokal.
+- Die Aufnahme wird als WAV an das lokale Home-Assistant-Add-on gesendet. Die Erkennung erfolgt mit whisper.cpp auf dem Home-Assistant-Gerät; es wird kein Cloud-KI-Abo verwendet.
+- Beim ersten Gebrauch lädt WerkstattDB das Whisper-Tiny-Modell (ca. 75 MB) einmalig herunter. Dafür ist Internetzugriff erforderlich; danach läuft die Erkennung lokal.
 - Vor jeder Änderung erscheint eine Prüfübersicht. Artikel, Menge, Einheit, Zugang/Entnahme und Lagerort können korrigiert werden.
 - Unklare oder fehlende Angaben müssen ergänzt werden. Erst **Alle Einträge bestätigen und buchen** legt neue Artikel an und verändert Bestände.
 - Für Mikrofonzugriff ist HTTPS und die Freigabe durch Safari erforderlich. Auf Raspberry Pi kann die erste Modellinitialisierung je nach Gerät einige Minuten dauern.
