@@ -110,6 +110,18 @@ class Handler(BaseHTTPRequestHandler):
             self.send_bytes((STATIC / 'manifest.webmanifest').read_bytes(), 'application/manifest+json'); return
         if path == '/icon.svg':
             self.send_bytes((STATIC / 'icon.svg').read_bytes(), 'image/svg+xml'); return
+        static_files = {
+            '/styles.css': ('styles.css', 'text/css; charset=utf-8'),
+            '/app.js': ('app.js', 'application/javascript; charset=utf-8'),
+            '/sw.js': ('sw.js', 'application/javascript; charset=utf-8'),
+        }
+        if path in static_files:
+            filename, content_type = static_files[path]
+            raw = (STATIC / filename).read_bytes()
+            self.send_bytes(raw, content_type)
+            if path == '/sw.js':
+                self.send_header('Service-Worker-Allowed', './')
+            return
         if path == '/api/health':
             self.send_json({'ok': True}); return
         qr_match = re.fullmatch(r'/api/locations/(\d+)/qr\.svg', path)
