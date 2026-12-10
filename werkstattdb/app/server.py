@@ -179,7 +179,7 @@ def voice_admin_preview(db, transcript):
     maker_names={x['name'].casefold():x for x in manufacturers}
     maker_proposals=[]
     location_proposals=[]
-    command_re=re.compile(r'(?:lege|erstelle|erzeuge|füge\s+hinzu)\s+(?:einen?\s+)?(hersteller|lagerort)\s+(.+?)\s+(?:neu\s+)?(?:an|ab)',re.I)
+    command_re=re.compile(r'(?:lege|erstelle|erzeuge|füge\s+hinzu)\s+(?:einen?\s+)?(hersteller|lagerort)\s+(.+?)(?:\s+(?:neu\s+)?an\b|\s+ab\b|$)',re.I)
     commands=re.split(r'[;!?]+|(?<=\.)\s+|(?=\s+(?:und\s+)?(?:lege|erstelle|erzeuge|füge\s+hinzu)\s+(?:einen?\s+)?(?:hersteller|lagerort)\b)',transcript,flags=re.I)
     for command in commands:
         m=command_re.search(command.strip())
