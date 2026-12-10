@@ -100,7 +100,7 @@ def get_voice_model():
         url='https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin?download=true'
         print('WerkstattDB: Lade deutsches Offline-Sprachmodell einmalig herunter (ca. 75 MB) …',flush=True)
         try:
-            req=Request(url,headers={'User-Agent':'WerkstattDB/0.1.6'})
+            req=Request(url,headers={'User-Agent':'WerkstattDB/0.3.2'})
             with urlopen(req,timeout=240) as response, open(VOICE_MODEL,'wb') as target:
                 while True:
                     chunk=response.read(1024*1024)
