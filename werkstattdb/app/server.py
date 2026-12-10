@@ -188,6 +188,13 @@ def voice_preview(db, transcript):
             if not f.exists(): return self.send_json({'error':'Datei nicht gefunden'},404)
             return self.send_bytes(f.read_bytes(),mimetypes.guess_type(name)[0] or 'application/octet-stream')
         if path=='/api/health': return self.send_json({'ok':True})
+        if re.fullmatch(r'/api/documents/(\\d+)',path):
+            with connect() as db: doc=db.execute('SELECT webdav_path,content_type,name FROM item_documents WHERE id=?',(int(path.rsplit('/',1)[1]),)).fetchone()
+            if not doc: return self.send_json({'error':'Dokument nicht gefunden'},404)
+            try:
+                _,raw=dav_request('GET',doc['webdav_path'])
+                return self.send_bytes(raw,doc['content_type'] or mimetypes.guess_type(doc['name'])[0] or 'application/octet-stream')
+            except ValueError as e: return self.send_json({'error':str(e)},502)
         with connect() as db:
             if path=='/api/items':
                 rows=db.execute("""SELECT i.*,m.name manufacturer,s.name supplier,c.name category,COALESCE((SELECT SUM(quantity) FROM item_locations il WHERE il.item_id=i.id),0) stock FROM items i LEFT JOIN manufacturers m ON m.id=i.manufacturer_id LEFT JOIN suppliers s ON s.id=i.supplier_id LEFT JOIN categories c ON c.id=i.category_id ORDER BY i.name""").fetchall()
@@ -275,7 +282,7 @@ def voice_preview(db, transcript):
                     db.execute('INSERT INTO stock_movements(item_id,location_id,delta,reason) VALUES(?,?,?,?)',(iid,dst,amount,reason+' ← '+str(src)))
                     return self.send_json({'ok':True},201)
                 if path=='/api/nextcloud/test':
-                    dav_request('PROPFIND','',b'', 'application/xml')
+                    dav_request('MKCOL','')
                     return self.send_json({'ok':True,'message':'Nextcloud WebDAV erreichbar.'})
                 if path=='/api/settings':
                     for key in ('nextcloud_url','nextcloud_user','nextcloud_password','nextcloud_folder'):
