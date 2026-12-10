@@ -2,7 +2,7 @@
 
 Home-Assistant-App zur Verwaltung von Werkzeugen, Materialien, Lagerorten und Werkstattbestand.
 
-> **Entwicklungsstand: umfangreicher Prototyp 0.3.2.** Noch nicht auf einer realen HAOS-Installation und auf allen Zielarchitekturen validiert. Vor dem produktiven Einsatz unbedingt mit Testdaten prüfen.
+> **Entwicklungsstand: umfangreicher Prototyp 0.3.3.** Noch nicht auf einer realen HAOS-Installation und auf allen Zielarchitekturen validiert. Vor dem produktiven Einsatz unbedingt mit Testdaten prüfen.
 
 ## Funktionen
 
@@ -10,7 +10,7 @@ Home-Assistant-App zur Verwaltung von Werkzeugen, Materialien, Lagerorten und We
 - Hierarchische Lagerorte mit Fotos, QR-Codes und gespeicherten NFC-Kennungen
 - Bestände pro Lagerort, Zugang/Entnahme, Inventurkorrektur, Umbuchung und Bewegungsverlauf
 - Integrierter iPhone-QR-Scanner
-- Lokale Spracheingabe für bis zu fünf Artikel pro Aufnahme; Whisper.cpp lokal auf dem Raspberry Pi, ohne Cloud-Abo
+- Lokale Spracheingabe für bis zu fünf Artikel pro Aufnahme, neue Hersteller und hierarchische Lagerorte; Whisper.cpp lokal auf dem Raspberry Pi, ohne Cloud-Abo
 - Dokumente je Artikel über Nextcloud/WebDAV hochladen und abrufen
 - SQLite-Datenbank lokal auf Home Assistant; kein SQLite-Sync über Nextcloud
 - Installierbare iPhone-PWA; Online-Verbindung zu Home Assistant erforderlich
