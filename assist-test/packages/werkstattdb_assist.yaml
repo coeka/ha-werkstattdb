@@ -14,6 +14,8 @@ intent_script:
           artikel: "{{ artikel }}"
         response_variable: result
         continue_on_error: true
+      - variables:
+          result: "{{ result | default({}) }}"
       - stop: "Bestandsabfrage abgeschlossen"
         response_variable: result
     speech:
