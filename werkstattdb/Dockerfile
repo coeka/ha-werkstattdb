@@ -1,7 +1,7 @@
 ARG BUILD_FROM
 FROM ${BUILD_FROM}
 
-RUN apk add --no-cache python3 py3-pip
+RUN apk add --no-cache python3 py3-pip gcompat libstdc++
 
 WORKDIR /app
 COPY requirements.txt /app/requirements.txt
