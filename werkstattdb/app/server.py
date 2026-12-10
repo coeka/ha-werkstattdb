@@ -149,7 +149,8 @@ def voice_preview(db, transcript):
     for segment in segments:
         segment=re.sub(r'^artikel\s+(?:eins|zwei|drei|vier|fünf|1|2|3|4|5)\s*[:,-]?\s*','',segment,flags=re.I)
         low=segment.casefold()
-        qty_match=re.search(r'(?<![\w])([0-9]+(?:[,.][0-9]+)?|ein|eine|einen|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn)(?![\w])',low)
+        qty_match=re.search(r'(?<![\\w])([0-9]+(?:[,.][0-9]+)?|ein|eine|einen|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn)\\s*(?:stück|stk|packungen?|pakete?|rollen?|meter|m|liter|l|kg|gramm|g|paar|sätze?)(?![\\w])',low)
+        if not qty_match: qty_match=re.search(r'(?<![\\w])([0-9]+(?:[,.][0-9]+)?|ein|eine|einen|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn)(?![\\w])',low)
         quantity=None
         if qty_match:
             token=qty_match.group(1); quantity=float(token.replace(',','.')) if token[0].isdigit() else float(words[token])
