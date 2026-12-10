@@ -49,7 +49,7 @@ def init_db():
 
 def body(h):
     n=int(h.headers.get('Content-Length','0'))
-    if n>18_000_000: raise ValueError('Anfrage ist zu groß (maximal 15 MB).')
+    if n>18_000_000: raise ValueError('Anfrage ist zu groß (maximal 18 MB).')
     raw=h.rfile.read(n) if n else b'{}'
     ct=h.headers.get('Content-Type','')
     if 'application/json' in ct: return json.loads(raw or b'{}')
@@ -141,33 +141,34 @@ def transcribe_wav(raw):
 def voice_preview(db, transcript):
     locations=loc_rows(db)
     items=[dict(x) for x in db.execute('SELECT id,name,unit FROM items ORDER BY name')]
-    segments=[x.strip(' ,') for x in re.split(r'[;.!?]+|(?=\\bartikel\\s+(?:eins|zwei|drei|vier|fünf|1|2|3|4|5)\\b)',transcript,flags=re.I) if x.strip(' ,')]
+    segments=[x.strip(' ,') for x in re.split(r'[;.!?]+|(?=\bartikel\s+(?:eins|zwei|drei|vier|fünf|1|2|3|4|5)\b)',transcript,flags=re.I) if x.strip(' ,')]
     if len(segments)>5: raise ValueError('Bitte höchstens fünf Artikel pro Aufnahme sprechen. Erkannt wurden '+str(len(segments))+'.')
     if not segments: raise ValueError('Es wurde kein verständlicher Text erkannt.')
     words={'ein':1,'eine':1,'einen':1,'zwei':2,'drei':3,'vier':4,'fünf':5,'sechs':6,'sieben':7,'acht':8,'neun':9,'zehn':10}
     out=[]
     for segment in segments:
         low=segment.casefold()
-        qty_match=re.search(r'(?<![\\w])([0-9]+(?:[,.][0-9]+)?|ein|eine|einen|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn)(?![\\w])',low)
+        qty_match=re.search(r'(?<![\w])([0-9]+(?:[,.][0-9]+)?|ein|eine|einen|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn)(?![\w])',low)
         quantity=None
         if qty_match:
             token=qty_match.group(1); quantity=float(token.replace(',','.')) if token[0].isdigit() else float(words[token])
-        unit_match=re.search(r'\\b(stück|stk|packungen?|pakete?|rollen?|meter|m|liter|l|kg|gramm|g|paar|sätze?)\\b',low)
+        unit_match=re.search(r'\b(stück|stk|packungen?|pakete?|rollen?|meter|m|liter|l|kg|gramm|g|paar|sätze?)\b',low)
         unit=(unit_match.group(1) if unit_match else 'Stück')
         unit={'stk':'Stück','stück':'Stück','packung':'Packung','packungen':'Packung','paket':'Paket','pakete':'Paket','rollen':'Rolle','rolle':'Rolle','meter':'m','m':'m','liter':'l','l':'l','kg':'kg','gramm':'g','g':'g','paar':'Paar','satz':'Satz','sätze':'Satz'}.get(unit,unit)
-        direction='out' if re.search(r'\\b(entnahme|entnehmen|verbrauch|raus|ausbuchen)\\b',low) else ('in' if re.search(r'\\b(zugang|zugangsbuchung|einlagern|auffüllen|auffuellen|rein|buchen)\\b',low) else '')
+        direction='out' if re.search(r'\b(entnahme|entnehmen|verbrauch|raus|ausbuchen)\b',low) else ('in' if re.search(r'\b(zugang|zugangsbuchung|einlagern|auffüllen|auffuellen|rein|buchen)\b',low) else '')
         location=next((x for x in sorted(locations,key=lambda a:len(a['full_path']),reverse=True) if x['full_path'].casefold() in low or x['name'].casefold() in low),None)
         matched=next((x for x in sorted(items,key=lambda a:len(a['name']),reverse=True) if x['name'].casefold() in low),None)
         cleaned=segment
         if qty_match: cleaned=cleaned[:qty_match.start()]+' '+cleaned[qty_match.end():]
-        cleaned=re.sub(r'\\b(stück|stk|packungen?|pakete?|rollen?|meter|liter|kg|gramm|paar|sätze?|zugang|zugangsbuchung|einlagern|auffüllen|auffuellen|entnahme|entnehmen|verbrauch|raus|ausbuchen|rein|buchen|im|in|am|aus|von|für|fuer|artikel|nummer|eins|zwei|drei|vier|fünf|1|2|3|4|5)\\b',' ',cleaned,flags=re.I)
+        cleaned=re.sub(r'\b(stück|stk|packungen?|pakete?|rollen?|meter|liter|kg|gramm|paar|sätze?|zugang|zugangsbuchung|einlagern|auffüllen|auffuellen|entnahme|entnehmen|verbrauch|raus|ausbuchen|rein|buchen|im|in|am|aus|von|für|fuer|artikel|nummer|eins|zwei|drei|vier|fünf|1|2|3|4|5)\b',' ',cleaned,flags=re.I)
         if location: cleaned=re.sub(re.escape(location['full_path']), ' ', cleaned, flags=re.I); cleaned=re.sub(re.escape(location['name']), ' ', cleaned, flags=re.I)
-        cleaned=re.sub(r'\\s+',' ',cleaned).strip(' ,.-')
+        cleaned=re.sub(r'\s+',' ',cleaned).strip(' ,.-')
         name=matched['name'] if matched else cleaned
         out.append({'source':segment,'item_id':matched['id'] if matched else None,'item_name':name,'new_item':not bool(matched),'quantity':quantity,'unit':matched['unit'] if matched else unit,'direction':direction,'location_id':location['id'] if location else None,'location_name':location['full_path'] if location else '', 'needs_review':not (name and quantity and direction and location)})
     return out
 
-\nclass Handler(BaseHTTPRequestHandler):
+
+class Handler(BaseHTTPRequestHandler):
     def send_json(self,data,status=200):
         raw=json.dumps(data,ensure_ascii=False).encode()
         self.send_response(status); self.send_header('Content-Type','application/json; charset=utf-8'); self.send_header('Cache-Control','no-store'); self.send_header('Content-Length',str(len(raw))); self.end_headers(); self.wfile.write(raw)
@@ -188,7 +189,7 @@ def voice_preview(db, transcript):
             if not f.exists(): return self.send_json({'error':'Datei nicht gefunden'},404)
             return self.send_bytes(f.read_bytes(),mimetypes.guess_type(name)[0] or 'application/octet-stream')
         if path=='/api/health': return self.send_json({'ok':True})
-        if re.fullmatch(r'/api/documents/(\\d+)',path):
+        if re.fullmatch(r'/api/documents/(\d+)',path):
             with connect() as db: doc=db.execute('SELECT webdav_path,content_type,name FROM item_documents WHERE id=?',(int(path.rsplit('/',1)[1]),)).fetchone()
             if not doc: return self.send_json({'error':'Dokument nicht gefunden'},404)
             try:
