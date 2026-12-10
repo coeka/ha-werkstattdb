@@ -11,3 +11,28 @@
 .location-detail h3{margin:0 0 10px;font-size:16px}
 .detail-table>div{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:12px}
 .detail-table>div:last-child{border-bottom:0}
+
+.scan-open{border:1px solid #54766a;border-radius:10px;background:#254b40;color:#fff;padding:8px 11px;font-size:12px;font-weight:750;white-space:nowrap}
+.scan-dialog{width:min(94vw,480px);max-width:480px;max-height:90vh;overflow:auto;border:0;border-radius:18px;padding:0;box-shadow:0 20px 70px #10271a40}
+.scan-dialog::backdrop{background:#10231f99}
+.scan-card{padding:18px}
+.scan-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.scan-heading h2{font-size:21px;margin:0}
+.scan-card>.hint{line-height:1.5;margin:10px 0 14px}
+.qr-reader{width:100%;min-height:180px;border:1px dashed #cbd8d0;border-radius:13px;overflow:hidden;background:#f4f7f5}
+.qr-reader video{width:100%!important;max-height:360px;object-fit:cover;border-radius:10px}
+.qr-reader img{max-width:100%}
+.qr-reader__scan_region{min-height:180px}
+.qr-reader__dashboard{padding:8px!important}
+.qr-reader button{border:1px solid #dfe6e2;border-radius:8px;background:#fff;padding:8px 10px}
+.scan-status{min-height:34px;margin:10px 2px;color:var(--muted);font-size:12px;line-height:1.45}
+.manual-scan{border-top:1px solid var(--line);padding-top:14px;margin-top:8px}
+.manual-scan label{display:block;font-size:12px;font-weight:700;margin-bottom:7px}
+.manual-scan>div{display:flex;gap:8px}
+.manual-scan input{min-width:0;flex:1;height:44px;border:1px solid #dfe6e2;border-radius:9px;padding:0 10px;font:inherit;font-size:12px;text-transform:uppercase}
+.manual-scan button{min-height:44px;white-space:nowrap}
+.location-detail-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.location-detail-head h3{margin:0;overflow-wrap:anywhere}
+.location-detail-head button{min-height:38px;padding:0 11px;font-size:11px;flex:0 0 auto}
+.detail-table small{display:block;color:var(--muted);font-size:10px;margin-top:3px}
+@media(max-width:390px){.topbar{padding-left:12px;padding-right:12px}.scan-open{padding:7px 8px;font-size:11px}.connection{font-size:10px}.brand{gap:7px}}
