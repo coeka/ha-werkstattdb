@@ -1,5 +1,7 @@
 const $ = (id) => document.getElementById(id);
-const state = { items: [], locations: [], manufacturers: [], direction: "in", pending: null };
+const state = { items: [], locations: [], manufacturers: [], direction: "in", pending: null, selectedLocationId: null };
+let qrScanner = null;
+let qrScanBusy = false;
 const api = async (path, options = {}) => {
   const url = new URL(path.replace(/^\//, ""), document.baseURI);
   const response = await fetch(url, { ...options, headers: { "Content-Type": "application/json", ...(options.headers || {}) } });
@@ -45,17 +47,84 @@ function updateCurrentStock() {
   $("current-stock").textContent = item ? qty(item.stock) + " " + (item.unit || "Stück") : "–";
 }
 
-async function showLocation(id) {
-  try {
-    const data = await api("api/locations/" + id);
-    $("location-detail").hidden = false;
-    $("location-detail-title").textContent = data.location.name;
-    $("location-detail-items").innerHTML = data.items.length
-      ? '<div class="detail-table">' + data.items.map(item => '<div><span>' + esc(item.name) + '</span><strong>' + qty(item.quantity) + ' ' + esc(item.unit || "Stück") + '</strong></div>').join("") + '</div>'
-      : '<p class="hint">An diesem Lagerort ist aktuell kein Bestand gebucht.</p>';
-    $("location-detail").scrollIntoView({ behavior: "smooth", block: "nearest" });
-  } catch (error) { toast("Lagerort konnte nicht geladen werden: " + error.message); }
+function renderLocation(data) {
+  state.selectedLocationId = data.location.id;
+  $("location-detail").hidden = false;
+  $("location-detail-title").textContent = data.location.full_path || data.location.name;
+  $("location-detail-items").innerHTML = data.items.length
+    ? '<div class="detail-table">' + data.items.map(item => '<div><span>' + esc(item.name) + '<small>' + esc(item.item_type || "Artikel") + '</small></span><strong>' + qty(item.quantity) + ' ' + esc(item.unit || "Stück") + '</strong></div>').join("") + '</div>'
+    : '<p class="hint">An diesem Lagerort ist aktuell kein Bestand gebucht.</p>';
+  $("location-detail").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
+async function showLocation(id) {
+  try { renderLocation(await api("api/locations/" + id)); }
+  catch (error) { toast("Lagerort konnte nicht geladen werden: " + error.message); }
+}
+async function stopQrScanner() {
+  const scanner = qrScanner;
+  qrScanner = null;
+  if (!scanner) return;
+  try { await scanner.stop(); } catch (_) {}
+  try { scanner.clear(); } catch (_) {}
+}
+async function resolveQrToken(rawValue) {
+  const token = String(rawValue || "").trim();
+  if (!token) { $("scan-status").textContent = "Bitte eine QR-Kennung eingeben oder scannen."; return; }
+  qrScanBusy = true;
+  $("scan-status").textContent = "QR-Code erkannt – Lagerort wird gesucht …";
+  await stopQrScanner();
+  try {
+    const data = await api("api/locations/resolve?token=" + encodeURIComponent(token));
+    $("scan-dialog").close();
+    showView("locations");
+    renderLocation(data);
+    toast("Lagerort geöffnet: " + (data.location.full_path || data.location.name));
+  } catch (error) {
+    qrScanBusy = false;
+    $("scan-status").textContent = error.message + " Bitte anderen Code scannen oder Kennung prüfen.";
+    $("scan-token").focus();
+  }
+}
+async function startQrScanner() {
+  qrScanBusy = false;
+  $("scan-status").textContent = "Kamera wird vorbereitet …";
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    $("scan-status").textContent = "Die Kamera benötigt eine sichere HTTPS-Verbindung. Öffne Home Assistant über seine HTTPS-Adresse oder gib die QR-Kennung unten ein.";
+    return;
+  }
+  if (!window.Html5Qrcode) {
+    $("scan-status").textContent = "Der QR-Scanner konnte nicht geladen werden. Prüfe die Internetverbindung oder gib die QR-Kennung unten ein.";
+    return;
+  }
+  try {
+    qrScanner = new Html5Qrcode("qr-reader");
+    await qrScanner.start(
+      { facingMode: "environment" },
+      { fps: 10, qrbox: { width: 230, height: 230 }, aspectRatio: 1 },
+      decodedText => { if (!qrScanBusy) resolveQrToken(decodedText); },
+      () => {}
+    );
+    $("scan-status").textContent = "Kamera aktiv – QR-Etikett in den Rahmen halten.";
+  } catch (error) {
+    await stopQrScanner();
+    $("scan-status").textContent = "Kamera nicht verfügbar (" + (error.message || error) + "). Bitte Kamerazugriff erlauben oder Kennung manuell eingeben.";
+  }
+}
+$("scan-open").addEventListener("click", () => {
+  $("scan-token").value = "";
+  $("scan-dialog").showModal();
+  startQrScanner();
+});
+$("scan-close").addEventListener("click", () => $("scan-dialog").close());
+$("scan-dialog").addEventListener("close", () => { qrScanBusy = true; stopQrScanner(); });
+$("scan-manual-submit").addEventListener("click", () => resolveQrToken($("scan-token").value));
+$("scan-token").addEventListener("keydown", event => { if (event.key === "Enter") resolveQrToken($("scan-token").value); });
+$("location-book").addEventListener("click", () => {
+  if (state.selectedLocationId) $("stock-location").value = String(state.selectedLocationId);
+  showView("stock");
+  updateCurrentStock();
+  $("stock-item").focus();
+});
 function printLocationQr(id) {
   const loc = state.locations.find(x => x.id === id);
   if (!loc) return;
