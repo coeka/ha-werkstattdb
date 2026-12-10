@@ -103,7 +103,7 @@ Die Kennung eines Lagerorts ist so aufgebaut, dass dieselbe Kennung später auch
 Der Browser erlaubt Kamerazugriff nur in einem sicheren Kontext. Für zuverlässiges Scannen muss Home Assistant daher über HTTPS geöffnet werden. Bei einer reinen lokalen HTTP-Adresse kann iOS die Kamera blockieren. In diesem Fall Home Assistant über eine eingerichtete HTTPS-Adresse öffnen oder die QR-Kennung manuell eingeben. Beim ersten Start muss Safari den Kamerazugriff erlauben.
 
 
-## Version 0.1.6 – Offline-Sprachaufnahme und Sammelbuchung
+## Version 0.3.1 – Offline-Sprachaufnahme und Sammelbuchung
 
 - Die iPhone-Web-App kann bis zu fünf Artikel in einer Aufnahme erfassen.
 - Die Audioaufnahme wird im Browser in ein einheitliches Audioformat umgewandelt und nur zur lokalen Verarbeitung an das Add-on übertragen.
