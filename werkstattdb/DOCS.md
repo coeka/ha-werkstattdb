@@ -57,7 +57,7 @@ WerkstattDB wird zunächst als installierbare Web-App (PWA) bereitgestellt, nich
 3. **Zum Home-Bildschirm** wählen und hinzufügen.
 4. Das neue WerkstattDB-Symbol vom Home-Bildschirm starten.
 
-Die App benötigt eine Netzwerkverbindung zu Home Assistant; Offlinebetrieb ist nicht vorgesehen. Kamera-/QR-Funktionen und native iOS-Push-Mitteilungen sind in dieser Ausbaustufe noch nicht enthalten.
+Die App benötigt eine Netzwerkverbindung zu Home Assistant; Offlinebetrieb ist nicht vorgesehen. QR-Scan, Artikel-/Lagerortfotos und lokale Spracheingabe sind enthalten. Native iOS-Push-Mitteilungen sind nicht enthalten.
 
 
 ## Version 0.1.4 – Lagerort-QR-Codes und WLAN
@@ -116,3 +116,58 @@ Der Browser erlaubt Kamerazugriff nur in einem sicheren Kontext. Für zuverläss
 - Für Mikrofonzugriff muss Home Assistant im iPhone-Browser über HTTPS geöffnet werden. Bei fehlendem Mikrofonzugriff kann der erkannte Text auch manuell in das Textfeld eingegeben werden.
 
 **Hinweis:** Die Spracherkennung ist lokal, die regelbasierte Zuordnung ist bewusst vorsichtig. Fachbegriffe, Artikelbezeichnungen und gesprochene Lagerorte sollten zunächst mit Testbuchungen geprüft werden. Bei unklaren Angaben darf nicht gebucht werden.
+
+
+## Version 0.3.0 – Inventar, Lagerorte, Bestände und Nextcloud
+
+### Artikelverwaltung
+- Artikel über **＋ Artikel** anlegen und aus der Detailansicht bearbeiten.
+- Stammdaten: Typ, Hersteller, Lieferant, Kategorie, Modell, Seriennummer, Hersteller-/Artikelnummer, Einheit, Zustand, Beschreibung und Mindestbestand.
+- Fotos direkt mit der iPhone-Kamera aufnehmen oder aus der Mediathek wählen.
+- Artikel lassen sich nur löschen, wenn kein Bestand mehr vorhanden ist. Dadurch wird versehentliches Löschen von Inventar mit Bestand verhindert.
+- Unterschreitet der Gesamtbestand den Mindestbestand, erscheint eine Warnung in der Artikelliste.
+- Bestände werden je Lagerort angezeigt; die Artikeldetailansicht zeigt die Verteilung und die letzten Bewegungen.
+
+### Lagerorte
+- Lagerorte können angelegt, umbenannt, verschoben und mit einem Foto versehen werden.
+- Die Hierarchie kann beliebig tief sein. Eine Verschiebung, die eine Schleife erzeugen würde, wird abgelehnt.
+- Löschen ist nur für leere Lagerorte ohne Unterlagerorte möglich.
+- QR-Kennungen bleiben stabil. Ein optionaler NFC-Wert (UID oder gespeicherter NDEF-Text) wird am gleichen Lagerortdatensatz hinterlegt.
+- Der Scanner kann eine bekannte QR-Kennung oder NFC-Kennung manuell auflösen.
+
+### Bestand und Inventur
+- Zugang und Entnahme lassen sich mit einem Grund buchen.
+- **Zwischen Lagerorten** verschiebt Bestand in einer Buchung. Die Bewegung wird am Ausgangs- und Zielort protokolliert.
+- Eine Entnahme über den tatsächlich am Lagerort verfügbaren Bestand hinaus wird abgelehnt.
+- Eine Inventurkorrektur kann als Zugang oder Entnahme mit dem Grund „Inventur“ gebucht werden.
+- Die letzten 200 Bewegungen werden angezeigt.
+
+### Nextcloud / WebDAV
+1. In **Einstellungen → Nextcloud** die Nextcloud-Basisadresse (ohne /remote.php/dav), den Benutzernamen und ein Nextcloud-App-Passwort eintragen.
+2. Als Zielordner standardmäßig **WerkstattDB** verwenden.
+3. **Verbindung testen** ausführen und anschließend **Speichern**.
+4. In der Artikeldetailansicht eine Datei auswählen und den Dokumenttyp festlegen.
+5. Die Datei wird in Nextcloud unter **WerkstattDB/Hersteller/<Hersteller>/<Artikel>/** abgelegt. Ohne Hersteller wird der Ordner **Ohne Hersteller** verwendet.
+6. Dokumente erscheinen anschließend in der Artikeldetailansicht und können über **Öffnen** abgerufen werden.
+
+Unterstützte Dokumenttypen sind Bedienungsanleitungen, Datenblätter, technische Zeichnungen, Sicherheitsdatenblätter, Rechnungen, Garantie- und Reparaturunterlagen. Uploads sind derzeit auf 12 MB pro Datei begrenzt. Bilddateien für Artikel und Lagerorte werden lokal unter /config/uploads gespeichert und nicht automatisch nach Nextcloud synchronisiert.
+
+Die aktive SQLite-Datenbank bleibt lokal auf Home Assistant. Sie wird ausdrücklich nicht über WebDAV synchronisiert, weil gleichzeitige Datei-Synchronisierung die Datenbank beschädigen könnte. Die Nextcloud-Anbindung überträgt nur Dokumente.
+
+**Zugangsdaten:** Das Nextcloud-App-Passwort wird lokal in der WerkstattDB-Datenbank gespeichert und nicht an den Browser zurückgegeben. Die Datenbank liegt im persistenten App-Konfigurationsordner; dieser Ordner sollte nur über Home Assistant zugänglich sein.
+
+## Version 0.3.1 – lokale Spracheingabe ohne Abo
+
+- Das Mikrofon-Symbol neben der Suche öffnet die Spracheingabe für mehrere Artikel.
+- Bis zu fünf Artikel können in einer Aufnahme genannt werden. Sinnvoll ist eine Formulierung wie: „Drei Packungen Holzschrauben Zugang im Regal A; zwei Bohrer Entnahme aus Schrank B.“
+- Die Aufnahme wird als WAV an das lokale Home-Assistant-Add-on gesendet. Die Erkennung erfolgt mit Vosk auf dem Home-Assistant-Gerät; es wird kein Cloud-KI-Abo verwendet.
+- Beim ersten Gebrauch lädt WerkstattDB das deutsche Sprachmodell einmalig herunter. Dafür ist Internetzugriff erforderlich; danach läuft die Erkennung lokal.
+- Vor jeder Änderung erscheint eine Prüfübersicht. Artikel, Menge, Einheit, Zugang/Entnahme und Lagerort können korrigiert werden.
+- Unklare oder fehlende Angaben müssen ergänzt werden. Erst **Alle Einträge bestätigen und buchen** legt neue Artikel an und verändert Bestände.
+- Für Mikrofonzugriff ist HTTPS und die Freigabe durch Safari erforderlich. Auf Raspberry Pi kann die erste Modellinitialisierung je nach Gerät einige Minuten dauern.
+
+### NFC und RFID – aktueller Umfang
+Die Datenbank kann NFC-Kennungen speichern und beim Auflösen wie QR-Kennungen behandeln. Das direkte Lesen/Schreiben von NFC-Tags in Safari auf iOS ist weiterhin nicht allgemein unterstützt; die NFC-Kennung muss daher derzeit manuell eingetragen oder über eine kompatible Home-Assistant-/Lesegerät-Integration übergeben werden. Ein UHF-RFID-Lesegerät ist nicht Bestandteil dieser Version.
+
+## Nicht Bestandteil dieser Veröffentlichung
+Automatisierte Datenbank-Backups, Wiederherstellung und CSV-/Excel-Export sind bewusst nicht enthalten. Die aktive Datenbank liegt ausschließlich lokal auf Home Assistant. Vor dem Update sollte daher ein Home-Assistant-Backup erstellt werden.
