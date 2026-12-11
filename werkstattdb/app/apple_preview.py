@@ -94,6 +94,7 @@ def preview(db_path, transcript, output):
             parts.append(row["name"])
             lid = row["parent_id"]
         return tuple(part for p in reversed(parts) for part in path_norm(p))
+    paths = {lid: full_path(lid) for lid in locations}
     result, questions = [], []
     seen_locations = set()
     seen_makers = set()
@@ -102,7 +103,7 @@ def preview(db_path, transcript, output):
     incoming = bool(re.search(r"\b(gekauft|erhalten|hinzugefügt)\b", text))
     outgoing = bool(re.search(r"\b(verbraucht|entnommen|weggeworfen)\b", text))
     for i, e in enumerate(entries, 1):
-        if e["richtung"] is None and incoming != outgoing:
+        if e["richtung"] is None and incoming != outgoing and not re.search(r"\b(nicht|kein|keine|keinen|doch nicht)\b", text):
             e["richtung"] = "in" if incoming else "out"
             warnings.append(f"Artikel {i}: Buchungsrichtung aus Originaltext vorgeschlagen; bitte prüfen.")
         missing = [k for k in ("name","menge","einheit","lagerort","richtung") if e[k] is None]
@@ -114,9 +115,8 @@ def preview(db_path, transcript, output):
             matches = [r for r in matches if norm(r["model"] or "") == norm(e["modell"])]
         if e["hersteller"]:
             matches = [r for r in matches if any(m["id"] == r["manufacturer_id"] for m in maker_matches)]
-        locs = [lid for lid, r in locations.items() if e["lagerort"] and
-                (path_norm(e["lagerort"]) and full_path(lid) and
-                 full_path(lid)[-len(path_norm(e["lagerort"])):] == path_norm(e["lagerort"]))]
+        wanted = path_norm(e["lagerort"]) if e["lagerort"] else ()
+        locs = [lid for lid, p in paths.items() if wanted and p and p[-len(wanted):] == wanted]
         if e["name"] and len(matches) != 1:
             questions.append(f"Artikel {i}: Artikel eindeutig auswählen oder Neuanlage bestätigen.")
         if e["lagerort"] and len(locs) != 1 and path_norm(e["lagerort"]) not in seen_locations:
@@ -127,7 +127,7 @@ def preview(db_path, transcript, output):
             questions.append(f"Hersteller {e['hersteller']}: auswählen oder Neuanlage bestätigen.")
         if len(matches) == 1 and e["einheit"] and norm(matches[0]["unit"]) != norm(e["einheit"]):
             questions.append(f"Artikel {i}: Einheit stimmt nicht mit dem vorhandenen Artikel überein.")
-        result.append({"fields": e, "item_candidates": [dict(r) for r in matches[:10]],
+        result.append({"fields": e, "location_names": [" › ".join(paths[lid]) for lid in locs[:10]], "item_candidates": [dict(r) for r in matches[:10]],
                        "location_candidates": locs[:10], "manufacturer_candidates": [dict(r) for r in maker_matches[:10]]})
     for key in ("hersteller", "beschreibung", "modell"):
         repeated = {}
