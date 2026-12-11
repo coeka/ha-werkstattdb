@@ -33,7 +33,7 @@ def start_assist(db_path):
     if len(token) < 32 or not token.isascii():
         print("Assist deaktiviert: Token muss mindestens 32 ASCII-Zeichen enthalten.", flush=True)
         return
-    from apple_preview import instructions, preview, Sessions
+    from apple_preview import instructions, preview, Sessions, spoken_preview
     sessions = Sessions()
     class Handler(BaseHTTPRequestHandler):
         def setup(self):
@@ -69,7 +69,18 @@ def start_assist(db_path):
                 if path == "/apple/preview":
                     value = preview(db_path, payload.get("original"), payload.get("output"))
                     key = sessions.put(value)
-                    self.send_json(dict(value, session=key))
+                    self.send_json(dict(value, session=key, speech=spoken_preview(value)))
+                elif path == "/apple/revise":
+                    key = payload.get("session")
+                    if not isinstance(key, str) or len(key) > 100:
+                        raise ValueError("Ungültige Sitzung.")
+                    previous = sessions.get(key)
+                    if previous is None:
+                        self.send_json({"error":"Sitzung abgelaufen."}, 404)
+                        return
+                    value = preview(db_path, payload.get("original"), payload.get("output"))
+                    sessions.replace(key, value)
+                    self.send_json(dict(value, session=key, speech=spoken_preview(value)))
                 elif path in ("/apple/session", "/apple/cancel"):
                     key = payload.get("session")
                     if not isinstance(key, str) or len(key) > 100:
@@ -83,7 +94,7 @@ def start_assist(db_path):
                 else:
                     self.send_error(404)
             except (ValueError, UnicodeError) as exc:
-                self.send_json({"error": str(exc)[:300]}, 400)
+                self.send_json({"error": str(exc)[:300], "speech": "Die KI-Antwort konnte nicht verarbeitet werden. Bitte erneut versuchen. Nichts gespeichert."}, 400)
             except sqlite3.Error:
                 self.send_json({"error": "Datenbank derzeit nicht verfügbar."}, 503)
 
