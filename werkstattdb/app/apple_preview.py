@@ -21,18 +21,36 @@ FIELDS = {
 }
 
 def instructions():
-    return {"version": 1, "fields": FIELDS, "prompt":
-        "Extrahiere maximal fünf Artikel. Antworte nur mit JSON. "
-        "Behalte Abmessungen und Modellnummern exakt bei. Löse gemeinsame "
-        "Lagerorte und Korrekturen auf. Fehlende Angaben sind null. "
-        "Erfinde nichts. Benutze diese Struktur: " +
-        json.dumps({"artikel": [{k: None for k in FIELDS}]}, ensure_ascii=False) +
-        ". Feldbeschreibung: " + json.dumps(FIELDS, ensure_ascii=False)}
+    example = {"artikel": [
+        {"name":"Schrauben M8 x 30","hersteller":None,"modell":None,"menge":50,"einheit":"Stück","lagerort":"Schrank 2, Fach 4","richtung":"in","beschreibung":None},
+        {"name":"Akkuschrauber","hersteller":"Bosch","modell":"GSR 18V-55","menge":2,"einheit":"Stück","lagerort":"Schrank 2, Fach 4","richtung":"in","beschreibung":None},
+        {"name":"Stichsäge","hersteller":"Makita","modell":None,"menge":1,"einheit":"Stück","lagerort":"Schrank 2, Fach 4","richtung":"in","beschreibung":"Farbe: rot"}
+    ]}
+    return {"version": 2, "fields": FIELDS, "prompt":
+        "Extrahiere bis zu fünf unterschiedliche Artikel als getrennte JSON-Objekte. "
+        "Ein Objekt je Artikeltyp, niemals Werkzeuge in Beschreibungen anderer Artikel verstecken. "
+        "Hersteller, Modell und Farbe gelten ausschließlich für den ausdrücklich zugehörigen Artikel. "
+        "Nur ausdrücklich gemeinsame Angaben auf mehrere Artikel übertragen. "
+        "Artikelname ohne Hersteller und Modell, aber mit allen Maßen, Gewinden und Größen. "
+        "Modellnummern vollständig und unverändert. Gekauft, erhalten, hinzugefügt = in; "
+        "verbraucht, entnommen = out. Bei unklarer Absicht null; keine Buchung selbst ausführen. "
+        "Einheit Stück für einzelne Werkzeuge. Fehlende Angaben null. "
+        "Korrekturen berücksichtigen. Keine erfundenen Angaben. Alle Felder ausgeben. "
+        "BEISPIEL (nicht die tatsächliche Eingabe): 50 Schrauben M8 mal 30, zwei Bosch Akkuschrauber "
+        "GSR 18V-55 und eine rote Makita Stichsäge gekauft, alles in Schrank 2 Fach 4. "
+        "Korrektes Ergebnis: " + json.dumps(example, ensure_ascii=False) +
+        ". ENDE BEISPIEL. Verarbeite ausschließlich die folgende tatsächliche Eingabe. "
+        "Antworte nur mit gültigem JSON ohne Markdown oder Erklärungen."}
 
 def norm(value):
     return re.sub(r"\s+", " ", value.strip()).casefold()
 
 def path_norm(value):
+    words = {"eins":"1","ein":"1","eine":"1","zwei":"2","drei":"3","vier":"4","fünf":"5","sechs":"6","sieben":"7","acht":"8","neun":"9","zehn":"10"}
+    value = norm(value)
+    value = re.sub(r"\b(schrank|fach|regal|schublade|box)\s+(eins|ein|eine|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn)\b",
+                   lambda m: m[1]+" "+words[m[2]], value)
+    value = re.sub(r"\s+(?=(?:schrank|fach|regal|schublade|box)\s+\d+\b)", ",", value)
     return tuple(norm(part) for part in re.split(r"[,›>]", value) if part.strip())
 
 def clean(entry):
@@ -75,9 +93,19 @@ def preview(db_path, transcript, output):
             row = locations[lid]
             parts.append(row["name"])
             lid = row["parent_id"]
-        return tuple(norm(p) for p in reversed(parts))
+        return tuple(part for p in reversed(parts) for part in path_norm(p))
+    paths = {lid: full_path(lid) for lid in locations}
     result, questions = [], []
+    seen_locations = set()
+    seen_makers = set()
+    warnings = []
+    text = norm(transcript)
+    incoming = bool(re.search(r"\b(gekauft|erhalten|hinzugefügt)\b", text))
+    outgoing = bool(re.search(r"\b(verbraucht|entnommen|weggeworfen)\b", text))
     for i, e in enumerate(entries, 1):
+        if e["richtung"] is None and incoming != outgoing and not re.search(r"\b(nicht|kein|keine|keinen|doch nicht)\b", text):
+            e["richtung"] = "in" if incoming else "out"
+            warnings.append(f"Artikel {i}: Buchungsrichtung aus Originaltext vorgeschlagen; bitte prüfen.")
         missing = [k for k in ("name","menge","einheit","lagerort","richtung") if e[k] is None]
         if missing:
             questions.append(f"Artikel {i}: Bitte ergänzen: "+", ".join(missing))
@@ -87,20 +115,29 @@ def preview(db_path, transcript, output):
             matches = [r for r in matches if norm(r["model"] or "") == norm(e["modell"])]
         if e["hersteller"]:
             matches = [r for r in matches if any(m["id"] == r["manufacturer_id"] for m in maker_matches)]
-        locs = [lid for lid, r in locations.items() if e["lagerort"] and
-                (full_path(lid) == path_norm(e["lagerort"]) or
-                 (len(path_norm(e["lagerort"])) == 1 and norm(r["name"]) == norm(e["lagerort"])))]
+        wanted = path_norm(e["lagerort"]) if e["lagerort"] else ()
+        locs = [lid for lid, p in paths.items() if wanted and p and p[-len(wanted):] == wanted]
         if e["name"] and len(matches) != 1:
             questions.append(f"Artikel {i}: Artikel eindeutig auswählen oder Neuanlage bestätigen.")
-        if e["lagerort"] and len(locs) != 1:
-            questions.append(f"Artikel {i}: Lagerort eindeutig auswählen oder Neuanlage bestätigen.")
-        if e["hersteller"] and len(maker_matches) != 1:
-            questions.append(f"Artikel {i}: Hersteller auswählen oder Neuanlage bestätigen.")
+        if e["lagerort"] and len(locs) != 1 and path_norm(e["lagerort"]) not in seen_locations:
+            seen_locations.add(path_norm(e["lagerort"]))
+            questions.append(f"Lagerort {e['lagerort']}: eindeutig auswählen oder Neuanlage bestätigen.")
+        if e["hersteller"] and len(maker_matches) != 1 and norm(e["hersteller"]) not in seen_makers:
+            seen_makers.add(norm(e["hersteller"]))
+            questions.append(f"Hersteller {e['hersteller']}: auswählen oder Neuanlage bestätigen.")
         if len(matches) == 1 and e["einheit"] and norm(matches[0]["unit"]) != norm(e["einheit"]):
             questions.append(f"Artikel {i}: Einheit stimmt nicht mit dem vorhandenen Artikel überein.")
-        result.append({"fields": e, "item_candidates": [dict(r) for r in matches[:10]],
+        result.append({"fields": e, "location_names": [" › ".join(paths[lid]) for lid in locs[:10]], "item_candidates": [dict(r) for r in matches[:10]],
                        "location_candidates": locs[:10], "manufacturer_candidates": [dict(r) for r in maker_matches[:10]]})
-    return {"articles": result, "questions": questions, "original": transcript,
+    for key in ("hersteller", "beschreibung", "modell"):
+        repeated = {}
+        for i, e in enumerate(entries, 1):
+            if e[key]:
+                repeated.setdefault(norm(e[key]), []).append(i)
+        for value, ids in repeated.items():
+            if len(ids) > 1:
+                warnings.append(f"Gleiche Angabe ({key}: {value}) bei Artikeln {ids}: Zuordnung mit Originaltext prüfen.")
+    return {"articles": result, "questions": questions, "warnings": warnings, "original": transcript,
             "can_commit": False, "status": "preview_only"}
 
 class Sessions:
