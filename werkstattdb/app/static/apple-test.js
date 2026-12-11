@@ -19,7 +19,35 @@ el('review').onclick = async () => {
   try {
     const output = JSON.parse(el('output').value);
     const data = await request('preview', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({original:el('original').value,output})});
-    el('result').textContent = data.articles.map((a,i)=>'Artikel '+(i+1)+': '+JSON.stringify(a.fields,null,2)+'\nArtikel-ID: '+a.item_candidates.map(x=>x.id).join(', ')+'\nLagerort-ID: '+a.location_candidates.join(', ')+'\nHersteller-ID: '+a.manufacturer_candidates.map(x=>x.id).join(', ')).join('\n\n')+'\n\nRückfragen:\n'+(data.questions.join('\n')||'Keine formalen Rückfragen.')+'\n\nKeine Buchung durchgeführt.';
+    const root = el('result');
+    root.replaceChildren();
+    function line(parent, tag, text) {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      parent.append(node);
+      return node;
+    }
+    line(root,'h2',data.articles.length+' Artikel – Vorschau');
+    for (const [i,a] of data.articles.entries()) {
+      const f=a.fields, card=document.createElement('article');
+      card.className='panel';
+      line(card,'h3',(i+1)+'. '+(f.name||'Artikelname fehlt'));
+      line(card,'p', [f.hersteller,f.modell].filter(Boolean).join(' · ') || 'Hersteller/Modell nicht angegeben');
+      line(card,'p',(f.richtung==='in'?'+':f.richtung==='out'?'−':'')+(f.menge??'?')+' '+(f.einheit||'')+' · '+(f.lagerort||'Lagerort fehlt'));
+      if(f.beschreibung) line(card,'p',f.beschreibung);
+      line(card,'p','Artikel: '+(a.item_candidates.map(x=>x.name+' (#'+x.id+')').join(', ')||'Kein eindeutiger Treffer'));
+      line(card,'p','Lagerort: '+((a.location_names||[]).join(' / ')||'Kein Treffer'));
+      line(card,'p','Hersteller: '+(a.manufacturer_candidates.map(x=>x.name).join(', ')||'Nicht zugeordnet'));
+      root.append(card);
+    }
+    line(root,'h3','Rückfragen');
+    for(const q of data.questions) line(root,'p',q);
+    if(!data.questions.length) line(root,'p','Keine formalen Rückfragen.');
+    if(data.warnings?.length) {
+      line(root,'h3','Bitte besonders prüfen');
+      for(const w of data.warnings) line(root,'p',w);
+    }
+    line(root,'p','Bitte alle Angaben mit dem Originaltext vergleichen. Keine Buchung durchgeführt.');
   } catch(e) { el('result').textContent = 'Fehler: '+e.message; }
   finally { button.disabled = false; }
 };
