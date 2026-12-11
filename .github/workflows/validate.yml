@@ -2,7 +2,7 @@ name: Validate WerkstattDB
 
 on:
   push:
-    branches: [main, 'experimental/assist', 'feature/apple-intelligence', 'feature/apple-v036']
+    branches: [main, 'experimental/assist', 'feature/apple-intelligence', 'feature/apple-v036', 'feature/siri-v037']
   pull_request:
     branches: [main]
 
