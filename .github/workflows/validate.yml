@@ -2,7 +2,7 @@ name: Validate WerkstattDB
 
 on:
   push:
-    branches: [main, 'experimental/assist']
+    branches: [main, 'experimental/assist', 'feature/apple-intelligence']
   pull_request:
     branches: [main]
 
@@ -20,9 +20,11 @@ jobs:
       - name: Install Python dependencies
         run: python -m pip install qrcode==8.2 PyYAML
       - name: Compile Python backend
-        run: python -m py_compile werkstattdb/app/server.py werkstattdb/app/assist_readonly.py
+        run: python -m py_compile werkstattdb/app/server.py werkstattdb/app/assist_readonly.py werkstattdb/app/apple_preview.py
       - name: Test Assist lookup
         run: python assist-test/test_assist.py
+      - name: Test Apple preview
+        run: python assist-test/test_apple_preview.py
       - name: Check JavaScript syntax
         run: node --check werkstattdb/app/static/app.js
       - name: Validate Home Assistant YAML
