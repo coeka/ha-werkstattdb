@@ -33,13 +33,69 @@ def start_assist(db_path):
     if len(token) < 32 or not token.isascii():
         print("Assist deaktiviert: Token muss mindestens 32 ASCII-Zeichen enthalten.", flush=True)
         return
+    from apple_preview import instructions, preview, Sessions
+    sessions = Sessions()
     class Handler(BaseHTTPRequestHandler):
+        def setup(self):
+            super().setup()
+            self.connection.settimeout(15)
+        def authorized(self):
+            return hmac.compare_digest(self.headers.get("Authorization", "").encode(), ("Bearer " + token).encode())
+        def send_json(self, value, status=200):
+            data = json.dumps(value, ensure_ascii=False).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        def do_POST(self):
+            if not self.authorized():
+                self.send_error(401)
+                return
+            if not options.get("apple_preview_enabled", False):
+                self.send_error(404)
+                return
+            try:
+                n = int(self.headers.get("Content-Length", "0"))
+                if not 0 < n <= 32768:
+                    raise ValueError("Anfrage zu groß oder leer.")
+                if "application/json" not in self.headers.get("Content-Type", ""):
+                    raise ValueError("JSON erforderlich.")
+                payload = json.loads(self.rfile.read(n))
+                if not isinstance(payload, dict):
+                    raise ValueError("JSON-Objekt erforderlich.")
+                path = urlparse(self.path).path
+                if path == "/apple/preview":
+                    value = preview(db_path, payload.get("original"), payload.get("output"))
+                    key = sessions.put(value)
+                    self.send_json(dict(value, session=key))
+                elif path in ("/apple/session", "/apple/cancel"):
+                    key = payload.get("session")
+                    if not isinstance(key, str) or len(key) > 100:
+                        raise ValueError("Ungültige Sitzung.")
+                    if path.endswith("/cancel"):
+                        sessions.cancel(key)
+                        self.send_json({"ok": True})
+                    else:
+                        value = sessions.get(key)
+                        self.send_json(value if value else {"error":"Sitzung abgelaufen."}, 200 if value else 404)
+                else:
+                    self.send_error(404)
+            except (ValueError, UnicodeError) as exc:
+                self.send_json({"error": str(exc)[:300]}, 400)
+            except sqlite3.Error:
+                self.send_json({"error": "Datenbank derzeit nicht verfügbar."}, 503)
+
         def do_GET(self):
             auth = self.headers.get("Authorization", "")
             if not hmac.compare_digest(auth.encode(), ("Bearer " + token).encode()):
                 self.send_error(401)
                 return
             url = urlparse(self.path)
+            if url.path == "/apple/instructions" and options.get("apple_preview_enabled", False):
+                self.send_json(instructions())
+                return
             if url.path != "/stock":
                 self.send_error(404)
                 return
