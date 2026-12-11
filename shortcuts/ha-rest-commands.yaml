@@ -1,0 +1,36 @@
+# Merge these entries into the existing rest_command: section in configuration.yaml.
+# Replace the hostname only if your existing WerkstattDB hostname differs.
+# Reuses the existing secret; never place tokens in GitHub or in the shortcut.
+werkstattdb_ki_anweisung:
+  url: "http://ce92733b-werkstattdb:8100/apple/instructions"
+  method: GET
+  headers:
+    Authorization: !secret werkstattdb_assist_authorization
+  timeout: 10
+werkstattdb_ki_vorschau:
+  url: "http://ce92733b-werkstattdb:8100/apple/preview"
+  method: POST
+  headers:
+    Authorization: !secret werkstattdb_assist_authorization
+  content_type: "application/json"
+  payload: >-
+    {{ {"original": original, "output": output} | to_json }}
+  timeout: 15
+werkstattdb_ki_korrektur:
+  url: "http://ce92733b-werkstattdb:8100/apple/revise"
+  method: POST
+  headers:
+    Authorization: !secret werkstattdb_assist_authorization
+  content_type: "application/json"
+  payload: >-
+    {{ {"session": session, "original": original, "output": output} | to_json }}
+  timeout: 15
+werkstattdb_ki_abbruch:
+  url: "http://ce92733b-werkstattdb:8100/apple/cancel"
+  method: POST
+  headers:
+    Authorization: !secret werkstattdb_assist_authorization
+  content_type: "application/json"
+  payload: >-
+    {{ {"session": session} | to_json }}
+  timeout: 10
