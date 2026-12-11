@@ -8,6 +8,7 @@ from urllib.parse import urlparse, parse_qs, quote
 from urllib.request import Request, urlopen
 from urllib.error import URLError, HTTPError
 import qrcode
+from apple_preview import instructions as apple_instructions, preview as apple_preview
 from qrcode.image.svg import SvgPathImage
 
 DATA=Path('/config'); DATA.mkdir(parents=True,exist_ok=True)
@@ -237,6 +238,12 @@ class Handler(BaseHTTPRequestHandler):
             f=UPLOADS/name
             if not f.exists(): return self.send_json({'error':'Datei nicht gefunden'},404)
             return self.send_bytes(f.read_bytes(),mimetypes.guess_type(name)[0] or 'application/octet-stream')
+        if path=='/apple-test':
+            return self.send_bytes((STATIC/'apple-test.html').read_bytes(),'text/html; charset=utf-8')
+        if path=='/apple-test.js':
+            return self.send_bytes((STATIC/'apple-test.js').read_bytes(),'application/javascript; charset=utf-8')
+        if path=='/api/apple/instructions':
+            return self.send_json(apple_instructions())
         if path=='/api/health': return self.send_json({'ok':True})
         if re.fullmatch(r'/api/documents/(\d+)',path):
             with connect() as db: doc=db.execute('SELECT webdav_path,content_type,name FROM item_documents WHERE id=?',(int(path.rsplit('/',1)[1]),)).fetchone()
@@ -290,6 +297,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path=urlparse(self.path).path
         try:
+            if path=='/api/apple/preview':
+                n=int(self.headers.get('Content-Length','0'))
+                if not 0<n<=32768: raise ValueError('Anfrage leer oder zu groß.')
+                if 'application/json' not in self.headers.get('Content-Type',''): raise ValueError('JSON erforderlich.')
+                data=json.loads(self.rfile.read(n))
+                if not isinstance(data,dict): raise ValueError('JSON-Objekt erforderlich.')
+                return self.send_json(apple_preview(DB_PATH,data.get('original'),data.get('output')))
             data=body(self)
             with connect() as db:
                 if path=='/api/items':
