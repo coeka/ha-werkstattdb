@@ -140,6 +140,20 @@ def preview(db_path, transcript, output):
     return {"articles": result, "questions": questions, "warnings": warnings, "original": transcript,
             "can_commit": False, "status": "preview_only"}
 
+def spoken_preview(value):
+    parts = ["Ich habe "+str(len(value["articles"]))+" Artikel erkannt."]
+    for article in value["articles"]:
+        f = article["fields"]
+        direction = {"in":"Zugang", "out":"Entnahme"}.get(f["richtung"], "Buchungsrichtung unklar")
+        identity = ", ".join(x for x in (f["name"], f["hersteller"], f["modell"]) if x) or "Unbekannter Artikel"
+        parts.append(f"{identity}: {direction}, {f['menge'] if f['menge'] is not None else 'Menge unbekannt'} {f['einheit'] or ''}, {f['lagerort'] or 'Lagerort unbekannt'}.")
+        if f["beschreibung"]:
+            parts.append(f["beschreibung"]+".")
+    parts.extend(value["questions"])
+    parts.extend(value["warnings"])
+    parts.append("Bitte alle Angaben prüfen. Es wurde nichts gespeichert.")
+    return " ".join(parts)
+
 class Sessions:
     """Bounded, process-local preview state. No background worker or storage."""
     def __init__(self, limit=8, ttl=600):
@@ -167,6 +181,14 @@ class Sessions:
             self.prune(time.monotonic())
             entry = self.entries.get(key)
             return entry[1] if entry else None
+
+    def replace(self, key, value):
+        with self.lock:
+            now = time.monotonic()
+            self.prune(now)
+            if key not in self.entries:
+                raise ValueError("Sitzung abgelaufen.")
+            self.entries[key] = (now+self.ttl, value)
 
     def cancel(self, key):
         with self.lock:
