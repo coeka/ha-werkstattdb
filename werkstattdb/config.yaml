@@ -18,10 +18,12 @@ panel_title: WerkstattDB
 map:
   - addon_config:rw
 options:
+  apple_preview_enabled: false
   assist_enabled: false
   assist_token: ''
   database_path: /config/werkstattdb.db
 schema:
+  apple_preview_enabled: bool
   assist_enabled: bool
   assist_token: password?
   database_path: str
