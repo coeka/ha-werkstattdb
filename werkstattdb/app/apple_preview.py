@@ -29,7 +29,8 @@ def instructions():
     return {"version": 2, "fields": FIELDS, "prompt":
         "Extrahiere bis zu fünf unterschiedliche Artikel als getrennte JSON-Objekte. "
         "Ein Objekt je Artikeltyp, niemals Werkzeuge in Beschreibungen anderer Artikel verstecken. "
-        "Hersteller, Modell und Farbe gelten ausschließlich für den ausdrücklich zugehörigen Artikel. "
+         "Hersteller, Modell und Farbe gelten ausschließlich für den ausdrücklich zugehörigen Artikel. "
+        "Eine Modellnummer ist kein Hersteller. Wenn kein Hersteller genannt wird, hersteller null. "
         "Nur ausdrücklich gemeinsame Angaben auf mehrere Artikel übertragen. "
         "Artikelname ohne Hersteller und Modell, aber mit allen Maßen, Gewinden und Größen. "
         "Modellnummern vollständig und unverändert. Gekauft, erhalten, hinzugefügt = in; "
@@ -129,6 +130,9 @@ def preview(db_path, transcript, output):
         if e["richtung"] is None and incoming != outgoing and not re.search(r"\b(nicht|kein|keine|keinen|doch nicht)\b", text):
             e["richtung"] = "in" if incoming else "out"
             warnings.append(f"Artikel {i}: Buchungsrichtung aus Originaltext vorgeschlagen; bitte prüfen.")
+        if e["hersteller"] and e["modell"] and norm(e["hersteller"]) == norm(e["modell"]):
+            e["hersteller"] = None
+            warnings.append(f"Artikel {i}: Hersteller entsprach Modellnummer und wurde entfernt. Bitte Hersteller prüfen.")
         missing = [k for k in ("name","menge","einheit","lagerort","richtung") if e[k] is None]
         if missing:
             questions.append(f"Artikel {i}: Bitte ergänzen: "+", ".join(missing))
