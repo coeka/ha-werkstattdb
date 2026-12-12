@@ -1,10 +1,11 @@
 import sys
+import json
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"werkstattdb/app"))
-from apple_preview import FIELDS, preview, Sessions, path_norm, instructions, spoken_preview
+from apple_preview import FIELDS, preview, Sessions, path_norm, instructions, spoken_preview, decode_output
 
 class PreviewTest(unittest.TestCase):
     def test_preview(self):
@@ -29,6 +30,12 @@ class PreviewTest(unittest.TestCase):
             self.assertIn("Schrauben M6 x 40", spoken_preview(result))
             self.assertIn("nichts gespeichert", spoken_preview(result))
             self.assertEqual(before,p.read_bytes())
+            for encoded in (json.dumps({"artikel":[entry]}), json.dumps(json.dumps({"artikel":[entry]})), "```json\n"+json.dumps({"artikel":[entry]})+"\n```"):
+                self.assertEqual(preview(p,"200 Schrauben M6 x 40",encoded), result)
+            self.assertEqual(before,p.read_bytes())
+            for malformed in ("not json", "[]", "{}", {"output":{"artikel":[entry]}}, None):
+                with self.assertRaises(ValueError):
+                    preview(p,"Test",malformed)
             for bad in [True, float("nan"), -1, "200"]:
                 with self.assertRaises(ValueError):
                     preview(p,"Test",{"artikel":[dict(entry,menge=bad)]})
