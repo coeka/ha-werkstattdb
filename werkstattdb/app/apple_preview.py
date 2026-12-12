@@ -70,11 +70,31 @@ def clean(entry):
         raise ValueError("Ungültige Buchungsrichtung.")
     return result
 
+def decode_output(output):
+    """Accept JSON text from Shortcuts, but never guess missing article data."""
+    for _ in range(2):
+        if not isinstance(output, str):
+            break
+        if len(output) > 32768:
+            raise ValueError("KI-Antwort zu lang.")
+        output = output.strip()
+        fenced = re.fullmatch(r"```(?:json)?\s*([\s\S]*?)\s*```", output, re.IGNORECASE)
+        if fenced:
+            output = fenced[1]
+        try:
+            output = json.loads(output)
+        except (ValueError, RecursionError):
+            raise ValueError("KI-Antwort enthält keinen gültigen JSON-Text.") from None
+    if not isinstance(output, dict):
+        raise ValueError("KI-Antwort muss ein JSON-Objekt mit artikel enthalten (empfangen: "+type(output).__name__+").")
+    if set(output) != {"artikel"}:
+        raise ValueError("KI-Antwort muss genau den Schlüssel artikel enthalten.")
+    return output
+
 def preview(db_path, transcript, output):
     if not isinstance(transcript, str) or not transcript.strip() or len(transcript) > 4000:
         raise ValueError("Originaltext fehlt oder ist zu lang.")
-    if not isinstance(output, dict) or set(output) != {"artikel"}:
-        raise ValueError("Ungültige JSON-Struktur.")
+    output = decode_output(output)
     entries = output["artikel"]
     if not isinstance(entries, list) or not 1 <= len(entries) <= 5:
         raise ValueError("Bitte ein bis fünf Artikel erfassen.")
