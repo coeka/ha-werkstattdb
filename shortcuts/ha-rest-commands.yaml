@@ -34,3 +34,21 @@ werkstattdb_ki_abbruch:
   payload: >-
     {{ {"session": session} | to_json }}
   timeout: 10
+werkstattdb_ki_freigabe:
+  url: "http://ce92733b-werkstattdb:8100/apple/prepare"
+  method: POST
+  headers:
+    Authorization: !secret werkstattdb_assist_authorization
+  content_type: "application/json"
+  payload: >-
+    {{ {"session": session} | to_json }}
+  timeout: 15
+werkstattdb_ki_buchen:
+  url: "http://ce92733b-werkstattdb:8100/apple/commit"
+  method: POST
+  headers:
+    Authorization: !secret werkstattdb_assist_authorization
+  content_type: "application/json"
+  payload: >-
+    {{ {"session": session, "approval": approval, "confirmation": confirmation} | to_json }}
+  timeout: 30
