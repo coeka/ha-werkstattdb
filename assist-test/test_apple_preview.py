@@ -41,6 +41,20 @@ class PreviewTest(unittest.TestCase):
                     preview(p,"Test",{"artikel":[dict(entry,menge=bad)]})
             with self.assertRaises(ValueError):
                 preview(p,"Test",{"artikel":[{"name":"Hammer"}]})
+    def test_shortcuts_string_null(self):
+        from apple_preview import clean
+        entry = dict.fromkeys(FIELDS, "null")
+        entry.update(name="Schrauben M8 x 30", menge=50, einheit="Stück", lagerort="Schrank 2, Fach 4", richtung="in")
+        result = clean(entry)
+        for key in ("hersteller", "modell", "beschreibung"):
+            self.assertIsNone(result[key])
+        self.assertEqual(result["menge"], 50)
+        self.assertIsNone(clean(dict(entry, menge=" NULL "))["menge"])
+        self.assertIsNone(clean(dict(entry, richtung="null"))["richtung"])
+        self.assertEqual(clean(dict(entry, beschreibung="Nullserie"))["beschreibung"], "Nullserie")
+        with self.assertRaises(ValueError):
+            clean(dict(entry, menge="50"))
+
     def test_normalization(self):
         self.assertEqual(path_norm("Schrank zwei Fach vier"), ("schrank 2","fach 4"))
         self.assertEqual(instructions()["version"], 2)

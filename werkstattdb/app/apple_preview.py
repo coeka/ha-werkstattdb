@@ -58,6 +58,9 @@ def clean(entry):
         raise ValueError("JSON-Felder fehlen oder sind unbekannt. Bitte erneut verarbeiten.")
     result = {}
     for key, value in entry.items():
+        # Shortcuts can serialize JSON null as the literal string "null".
+        if isinstance(value, str) and value.strip().casefold() == "null":
+            value = None
         if key == "menge":
             if value is not None and (type(value) not in (int, float) or not 0 < value <= 1e9 or not math.isfinite(value)):
                 raise ValueError("Ungültige Menge.")
