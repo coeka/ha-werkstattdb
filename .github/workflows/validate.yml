@@ -20,11 +20,13 @@ jobs:
       - name: Install Python dependencies
         run: python -m pip install qrcode==8.2 PyYAML
       - name: Compile Python backend
-        run: python -m py_compile werkstattdb/app/server.py werkstattdb/app/assist_readonly.py werkstattdb/app/apple_preview.py
+        run: python -m py_compile werkstattdb/app/server.py werkstattdb/app/assist_readonly.py werkstattdb/app/apple_preview.py werkstattdb/app/apple_booking.py
       - name: Test Assist lookup
         run: python assist-test/test_assist.py
       - name: Test Apple preview
         run: python assist-test/test_apple_preview.py
+      - name: Test Siri booking protocol
+        run: python assist-test/test_apple_booking.py
       - name: Check JavaScript syntax
         run: |
           node --check werkstattdb/app/static/app.js
