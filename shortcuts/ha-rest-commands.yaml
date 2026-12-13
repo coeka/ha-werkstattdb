@@ -52,3 +52,12 @@ werkstattdb_ki_buchen:
   payload: >-
     {{ {"session": session, "approval": approval, "confirmation": confirmation} | to_json }}
   timeout: 30
+werkstattdb_dialog:
+  url: "http://ce92733b-werkstattdb:8100/apple/dialog"
+  method: POST
+  headers:
+    Authorization: !secret werkstattdb_assist_authorization
+  content_type: "application/json"
+  payload: >-
+    {{ {"event": event, "session": session | default(none), "text": text | default(none), "request": request | default(none), "output": output | default(none), "approval": approval | default(none)} | to_json }}
+  timeout: 30
