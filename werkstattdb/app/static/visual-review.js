@@ -46,13 +46,13 @@
     const actions=node(root,'div');actions.className='dialog-actions';
     const base=()=>({session:v.session,revision:v.revision});
     async function act(event,extra={}){
-      if(busy)return;busy=true;for(const b of actions.querySelectorAll('button'))b.disabled=true;
+      if(busy)return;busy=true;for(const b of root.querySelectorAll('button,input,select'))b.disabled=true;
       try{
         const r=await api({...base(),event,...extra});
         if(event==='revise'){render(r);status.textContent='Änderungen geprüft. Nichts gebucht.';}
         else{active=null;dirty=false;stamp='';root.replaceChildren();status.textContent=event==='commit'?r.speech:'Vorschau verworfen. Nichts gebucht.';if(event==='commit'&&typeof loadData==='function')await loadData();await refresh(true);}
       }catch(e){status.textContent=e.message+' Bestand prüfen, bevor du erneut buchst.';}
-      finally{busy=false;for(const b of actions.querySelectorAll('button'))b.disabled=false;commit.disabled=dirty||!v.can_commit;}
+      finally{busy=false;for(const b of root.querySelectorAll('button,input,select'))b.disabled=false;if(active===v)commit.disabled=dirty||!v.can_commit;else if(active)root.querySelector('button.primary-button').disabled=!active.can_commit;}
     }
     button(actions,'Abbrechen',()=>act('cancel'));
     button(actions,'Änderungen prüfen',()=>act('revise',{output:{artikel:fields.map(inputs=>Object.fromEntries(Object.entries(inputs).map(([k,i])=>[k,i.value.trim()===''?null:k==='menge'?Number(i.value):i.value.trim()])))}}));
