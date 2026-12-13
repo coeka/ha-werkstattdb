@@ -34,6 +34,18 @@ class VisualTest(BookingTest):
         with self.assertRaises(ValueError): self.event(n,"commit",confirmed=True)
         self.assertEqual(self.count(),1)
         self.assertEqual(self.visual.inbox()["reviews"],[])
+    def test_visual_list_from_shortcut(self):
+        before=self.path.read_bytes()
+        for output in ([self.entry(), self.entry(menge=2)], __import__("json").dumps([self.entry()])):
+            code,v=self.call("dialog",{"event":"visual","text":"Hammer gekauft","output":output})
+            self.assertEqual(code,200)
+            self.assertEqual(v["status"],"visual_ready")
+            self.assertTrue(v["open_url"])
+            review=self.visual.inbox()["reviews"][-1]
+            self.event(review,"cancel")
+        self.assertEqual(self.call("dialog",{"event":"visual","text":"Hammer gekauft","output":[None]})[0],400)
+        self.assertEqual(before,self.path.read_bytes())
+        self.assertEqual(self.count(),0)
     def test_visual_missing_cancel(self):
         v=self.submit(self.entry(menge=None))
         self.assertFalse(v["can_commit"])
