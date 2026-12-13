@@ -62,6 +62,9 @@ class Dialog:
                 approval=secrets.token_urlsafe(24)
                 self.sessions.replace(key,{"state":"confirm","value":state["value"],"plan":rows,"approval":approval})
                 return self.reply(key,"confirm",plan_speech(rows),approval=approval)
+            if command in ("nein","stopp","stop") and phase=="confirm":
+                self.sessions.replace(key,{"state":"review","value":state["value"]})
+                return self.reply(key,"review","Nicht gebucht. Bitte korrigieren, Weiter oder Abbrechen sagen.")
             if command=="ja buchen":
                 raise ValueError("Zuerst die vollständige Buchungsvorschau prüfen.")
             if phase=="capture":
