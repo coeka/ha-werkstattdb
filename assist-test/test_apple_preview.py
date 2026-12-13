@@ -32,8 +32,10 @@ class PreviewTest(unittest.TestCase):
             self.assertEqual(before,p.read_bytes())
             for encoded in (json.dumps({"artikel":[entry]}), json.dumps(json.dumps({"artikel":[entry]})), "```json\n"+json.dumps({"artikel":[entry]})+"\n```"):
                 self.assertEqual(preview(p,"200 Schrauben M6 x 40",encoded), result)
+            for encoded in ([entry], json.dumps([entry]), json.dumps(json.dumps([entry])), "```json\n"+json.dumps([entry])+"\n```"):
+                self.assertEqual(preview(p,"200 Schrauben M6 x 40",encoded),result)
             self.assertEqual(before,p.read_bytes())
-            for malformed in ("not json", "[]", "{}", {"output":{"artikel":[entry]}}, None):
+            for malformed in ("not json", "[]", [entry]*6, [None], [42], [{"name":"Hammer"}], "{}", {"output":{"artikel":[entry]}}, None):
                 with self.assertRaises(ValueError):
                     preview(p,"Test",malformed)
             for bad in [True, float("nan"), -1, "200"]:
