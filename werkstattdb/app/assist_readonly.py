@@ -41,6 +41,8 @@ def start_assist(db_path, options=None, address=("0.0.0.0", 8100)):
     sessions = Sessions()
     dialog_lock = threading.Lock()
     booking_enabled = options.get("apple_booking_enabled", False)
+    from apple_dialog import Dialog
+    dialog = Dialog(db_path, booking_enabled)
     def preview_response(value, key):
         return dict(value, session=key, speech=spoken_preview(value), booking_enabled=booking_enabled, correction_context={"artikel":[a["fields"] for a in value["articles"]]})
     class Handler(BaseHTTPRequestHandler):
@@ -74,7 +76,17 @@ def start_assist(db_path, options=None, address=("0.0.0.0", 8100)):
                 if not isinstance(payload, dict):
                     raise ValueError("JSON-Objekt erforderlich.")
                 path = urlparse(self.path).path
-                if path == "/apple/preview":
+                if path == "/apple/dialog":
+                    event = payload.get("event")
+                    if event == "start":
+                        self.send_json(dialog.start())
+                    elif event == "turn":
+                        self.send_json(dialog.turn(payload))
+                    elif event == "cancel":
+                        self.send_json(dialog.cancel(payload.get("session")))
+                    else:
+                        raise ValueError("Unbekanntes Dialogereignis.")
+                elif path == "/apple/preview":
                     value = preview(db_path, payload.get("original"), payload.get("output"))
                     key = sessions.put(value)
                     self.send_json(preview_response(value, key))
