@@ -89,6 +89,10 @@ def decode_output(output):
             output = json.loads(output)
         except (ValueError, RecursionError):
             raise ValueError("KI-Antwort enthält keinen gültigen JSON-Text.") from None
+    # Shortcuts may unwrap the article array or the model may return it directly.
+    # Normalize only a bare array; preview still validates its size and every field.
+    if isinstance(output, list):
+        output = {"artikel": output}
     if not isinstance(output, dict):
         raise ValueError("KI-Antwort muss ein JSON-Objekt mit artikel enthalten (empfangen: "+type(output).__name__+").")
     if set(output) != {"artikel"}:
