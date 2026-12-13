@@ -38,7 +38,7 @@ class VisualReview:
                 raise ValueError("Zu viele offene Vorschauen. Bitte eine abbrechen.")
             key=secrets.token_urlsafe(24)
             self.entries[key]={"value":value,"expires":time.monotonic()+self.ttl}
-        return {"status":"visual_ready","speech":"Vorschau bereit. Bitte in WerkstattDB prüfen. Nichts gebucht."}
+        return {"status":"visual_ready","open_url":"homeassistant://navigate/ce92733b_werkstattdb","speech":"Vorschau bereit. Bitte in WerkstattDB prüfen. Nichts gebucht."}
 
     def inbox(self):
         with self.lock:
