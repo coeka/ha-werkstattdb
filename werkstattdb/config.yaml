@@ -2,7 +2,7 @@ name: WerkstattDB
 authors:
   - coeka
 url: https://github.com/coeka/ha-werkstattdb
-version: 0.4.1
+version: 0.4.2
 slug: werkstattdb
 description: Werkstattinventar mit NFC, Nextcloud und lokaler Spracheingabe
 startup: application
@@ -12,6 +12,7 @@ arch:
   - amd64
   - aarch64
 ingress: true
+ingress_panel: true
 ingress_port: 8099
 panel_icon: mdi:toolbox
 panel_title: WerkstattDB

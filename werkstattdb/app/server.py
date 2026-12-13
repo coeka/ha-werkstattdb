@@ -14,6 +14,7 @@ from qrcode.image.svg import SvgPathImage
 DATA=Path('/config'); DATA.mkdir(parents=True,exist_ok=True)
 DB_PATH=DATA/'werkstattdb.db'; STATIC=Path('/app/static'); UPLOADS=DATA/'uploads'
 UPLOADS.mkdir(exist_ok=True)
+VISUAL_REVIEW=None
 
 def connect():
     con=sqlite3.connect(DB_PATH,timeout=20); con.row_factory=sqlite3.Row
@@ -242,6 +243,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_bytes((STATIC/'apple-test.html').read_bytes(),'text/html; charset=utf-8')
         if path=='/apple-test.js':
             return self.send_bytes((STATIC/'apple-test.js').read_bytes(),'application/javascript; charset=utf-8')
+        if path=='/api/apple/visual':
+            if self.client_address[0]!='172.30.32.2' or VISUAL_REVIEW is None: return self.send_json({'error':'Sprachvorschau nicht verfügbar.'},403)
+            return self.send_json(VISUAL_REVIEW.inbox())
+        if path=='/visual-review.js':
+            return self.send_bytes((STATIC/'visual-review.js').read_bytes(),'application/javascript; charset=utf-8')
         if path=='/api/apple/instructions':
             return self.send_json(apple_instructions())
         if path=='/api/health': return self.send_json({'ok':True})
@@ -297,6 +303,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path=urlparse(self.path).path
         try:
+            if path=='/api/apple/visual':
+                if self.client_address[0]!='172.30.32.2' or VISUAL_REVIEW is None: return self.send_json({'error':'Sprachvorschau nicht verfügbar.'},403)
+                n=int(self.headers.get('Content-Length','0'))
+                if not 0<n<=32768 or 'application/json' not in self.headers.get('Content-Type',''): raise ValueError('JSON-Anfrage erforderlich.')
+                data=json.loads(self.rfile.read(n))
+                if not isinstance(data,dict): raise ValueError('JSON-Objekt erforderlich.')
+                return self.send_json(VISUAL_REVIEW.action(data))
             if path=='/api/apple/preview':
                 n=int(self.headers.get('Content-Length','0'))
                 if not 0<n<=32768: raise ValueError('Anfrage leer oder zu groß.')
@@ -500,7 +513,11 @@ if __name__=='__main__':
     init_db()
     from assist_readonly import start_assist
     try:
-        start_assist(DB_PATH)
+        from visual_review import VisualReview
+        options=json.loads(Path('/data/options.json').read_text())
+        if options.get('apple_preview_enabled') and options.get('assist_enabled'):
+            VISUAL_REVIEW=VisualReview(DB_PATH,options.get('apple_booking_enabled',False))
+        start_assist(DB_PATH,options=options,visual_review=VISUAL_REVIEW)
     except (OSError, ValueError) as exc:
         print('Assist konnte nicht gestartet werden:', type(exc).__name__, flush=True)
     ThreadingHTTPServer(('0.0.0.0',8099),Handler).serve_forever()
