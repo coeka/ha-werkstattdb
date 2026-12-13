@@ -25,7 +25,7 @@ def lookup(db_path, query):
     name, unit, quantity = matches[0]
     return f"Bestand {name}: {quantity:g} {unit}."
 
-def start_assist(db_path, options=None, address=("0.0.0.0", 8100)):
+def start_assist(db_path, options=None, address=("0.0.0.0", 8100), visual_review=None):
     if options is None:
         options = json.loads(Path("/data/options.json").read_text())
     token = options.get("assist_token", "")
@@ -78,7 +78,9 @@ def start_assist(db_path, options=None, address=("0.0.0.0", 8100)):
                 path = urlparse(self.path).path
                 if path == "/apple/dialog":
                     event = payload.get("event")
-                    if event == "start":
+                    if event == "visual" and visual_review is not None:
+                        self.send_json(visual_review.submit(payload.get("text"),payload.get("output")))
+                    elif event == "start":
                         self.send_json(dialog.start())
                     elif event == "turn":
                         self.send_json(dialog.turn(payload))
