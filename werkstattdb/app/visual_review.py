@@ -1,5 +1,8 @@
 """Shared RAM inbox for one-shot Siri capture and authenticated ingress review."""
 import secrets
+import sqlite3
+from contextlib import closing
+from pathlib import Path
 import threading
 import time
 from apple_preview import preview
@@ -23,7 +26,30 @@ class VisualReview:
     def _checked(self, original, output):
         value=preview(self.db_path,original,output)
         rows, blockers=make_plan(value)
-        return dict(value, rows=rows, blockers=blockers,
+        # A read-only estimate, including earlier movements in this batch.
+        # book() still rechecks the actual stock in its write transaction.
+        running={}
+        new_entities=False
+        with closing(sqlite3.connect(Path(self.db_path).as_uri()+"?mode=ro",uri=True,timeout=5)) as db:
+            for i,row in enumerate(rows,1):
+                f=row["fields"]
+                row["new_article"]=not row["item_id"] and not value["articles"][i-1]["item_candidates"] and bool(f["name"]) and f["richtung"]=="in"
+                row["new_location"]=not row["location_id"] and not value["articles"][i-1]["location_candidates"] and bool(f["lagerort"]) and f["richtung"]=="in"
+                row["new_manufacturer"]=bool(f["hersteller"]) and not row["manufacturer_id"] and not value["articles"][i-1]["manufacturer_candidates"] and f["richtung"]=="in"
+                new_entities=new_entities or any(row[k] for k in ("new_article","new_location","new_manufacturer"))
+                row["stock_before"]=row["stock_after"]=None
+                if row["item_id"] is None or row["location_id"] is None or f["menge"] is None or f["richtung"] not in ("in","out"):
+                    continue
+                key=(row["item_id"],row["location_id"])
+                if key not in running:
+                    found=db.execute("SELECT quantity FROM item_locations WHERE item_id=? AND location_id=?",key).fetchone()
+                    running[key]=found[0] if found else 0
+                row["stock_before"]=running[key]
+                running[key]+=f["menge"] if f["richtung"]=="in" else -f["menge"]
+                row["stock_after"]=running[key]
+                if running[key]<0:
+                    blockers.append(f"Artikel {i}: Bestand am Lagerort reicht für diese Entnahme nicht aus.")
+        return dict(value, rows=rows, blockers=blockers, new_entities=new_entities,
                     revision=secrets.token_urlsafe(24))
 
     def _public(self,key,entry):
@@ -66,6 +92,8 @@ class VisualReview:
             if event=="commit":
                 if not self.booking_enabled or value["blockers"] or payload.get("confirmed") is not True:
                     raise ValueError("Buchung nicht freigegeben.")
+                if value["new_entities"] and payload.get("confirm_new") is not True:
+                    raise ValueError("Neuanlagen bitte ausdrücklich bestätigen.")
                 result=book(self.db_path,value["rows"])
                 del self.entries[key]
                 return result

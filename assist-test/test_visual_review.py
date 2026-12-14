@@ -1,4 +1,5 @@
 import unittest
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from test_apple_booking import BookingTest
 from visual_review import VisualReview
@@ -57,6 +58,48 @@ class VisualTest(BookingTest):
         v=self.submit(self.entry())
         self.assertFalse(v["can_commit"])
         with self.assertRaises(ValueError): self.event(v,"commit",confirmed=True)
+    def test_visual_five_articles_and_neuanlage(self):
+        before=self.path.read_bytes()
+        v=self.submit(self.entry(menge=2),self.entry(name="Säge",hersteller="Bosch",modell="X",lagerort="Garage, Schrank 2"),self.entry(name="Schrauben M8 x 30",menge=50),self.entry(name="Muttern M8",menge=10),self.entry(name="Unterlegscheiben M8",menge=20))
+        self.assertEqual(len(v["articles"]),5)
+        self.assertTrue(v["new_entities"])
+        self.assertTrue(v["rows"][1]["new_article"])
+        self.assertTrue(v["rows"][1]["new_manufacturer"])
+        self.assertTrue(v["rows"][1]["new_location"])
+        self.assertEqual((v["rows"][0]["stock_before"],v["rows"][0]["stock_after"]),(3,5))
+        with self.assertRaises(ValueError): self.event(v,"commit",confirmed=True)
+        self.assertEqual(before,self.path.read_bytes())
+        entries=[dict(a["fields"]) for a in v["articles"]]
+        entries[0]["menge"]=4
+        entries.pop()
+        n=self.event(v,"revise",output={"artikel":entries})
+        self.assertEqual(len(n["articles"]),4)
+        self.assertEqual(n["rows"][0]["stock_after"],7)
+        with self.assertRaises(ValueError): self.event(v,"commit",confirmed=True,confirm_new=True)
+        self.assertEqual(before,self.path.read_bytes())
+        result=self.event(n,"commit",confirmed=True,confirm_new=True)
+        self.assertEqual(len(result["booked"]),4)
+        self.assertEqual(self.count(),4)
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM items").fetchone()[0],4)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM manufacturers").fetchone()[0],1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM locations").fetchone()[0],2)
+
+    def test_visual_cumulative_withdrawal(self):
+        before=self.path.read_bytes()
+        v=self.submit(self.entry(menge=2,richtung="out"),self.entry(menge=2,richtung="out"))
+        self.assertEqual(v["rows"][0]["stock_after"],1)
+        self.assertEqual(v["rows"][1]["stock_before"],1)
+        self.assertEqual(v["rows"][1]["stock_after"],-1)
+        self.assertFalse(v["can_commit"])
+        with self.assertRaises(ValueError): self.event(v,"commit",confirmed=True)
+        n=self.event(v,"revise",output={"artikel":[self.entry(menge=1,richtung="out"),self.entry(menge=2,richtung="out")]})
+        self.assertTrue(n["can_commit"])
+        self.assertEqual(n["rows"][1]["stock_after"],0)
+        self.assertEqual(before,self.path.read_bytes())
+        self.event(n,"cancel")
+        self.assertEqual(self.count(),0)
+
     def test_visual_replay(self):
         v=self.submit(self.entry())
         def attempt(_):
