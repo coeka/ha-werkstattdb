@@ -46,7 +46,7 @@
       node(box,'p',[a.hersteller,a.modell,a.artikelnummer,a.seriennummer].filter(Boolean).join(' · ')||'Keine weiteren Kennungen angegeben');
       if(a.beschreibung)node(box,'p',a.beschreibung);
       node(box,'p',r.path.join(' › '));
-      node(box,'p',r.existing_item?'Vorhandener Artikel #'+r.item_id+' · '+[m.name,m.model,m.part_number,m.serial_number].filter(Boolean).join(' · '):'NEU: Artikel wird angelegt');
+      node(box,'p',r.existing_item?'Vorhandener Artikel #'+r.item_id+' · '+[m.name,r.matched_maker,m.model,m.part_number,m.serial_number].filter(Boolean).join(' · '):'NEU: Artikel wird angelegt');
       node(box,'p','Bestand: '+fmt(r.before)+' → '+fmt(r.after)+' '+a.einheit+' ('+(r.delta>0?'+':'')+fmt(r.delta)+')');
       const d=node(box,'details');node(d,'summary','Position korrigieren');
       const fields={name:'Artikel',hersteller:'Hersteller',modell:'Modell',artikelnummer:'Artikelnummer',seriennummer:'Seriennummer',beschreibung:'Beschreibung',typ:'Typ',einheit:'Einheit',menge:'Gezählte Menge',lagerort:'Vollständiger Pfad (› als Trenner)'};
