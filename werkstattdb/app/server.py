@@ -9,6 +9,7 @@ from urllib.request import Request, urlopen
 from urllib.error import URLError, HTTPError
 import qrcode
 from apple_preview import instructions as apple_instructions, preview as apple_preview
+from location_tree import parent_id as parse_parent, validate_parent, move_location
 from qrcode.image.svg import SvgPathImage
 
 DATA=Path('/config'); DATA.mkdir(parents=True,exist_ok=True)
@@ -325,9 +326,9 @@ class Handler(BaseHTTPRequestHandler):
                       (data['name'].strip(),data.get('item_type','Werkzeug'),data.get('manufacturer_id') or None,data.get('supplier_id') or None,data.get('category_id') or None,data.get('model',''),data.get('serial_number',''),data.get('part_number',''),data.get('unit','Stück'),data.get('description',''),data.get('condition','Gut'),max(0,float(data.get('min_stock',0))),data.get('photo','')))
                     return self.send_json({'id':cur.lastrowid},201)
                 if path=='/api/locations':
-                    name=str(data.get('name','')).strip(); parent=data.get('parent_id') or None
-                    if not name: raise ValueError('Lagerortname fehlt.')
-                    if parent and not db.execute('SELECT 1 FROM locations WHERE id=?',(parent,)).fetchone(): raise ValueError('Übergeordneter Lagerort existiert nicht.')
+                    name=str(data.get('name','')).strip(); parent=parse_parent(data.get('parent_id'))
+                    db.execute('BEGIN IMMEDIATE')
+                    validate_parent(db,None,parent,name)
                     token='WDB-LOC-'+uuid.uuid4().hex
                     cur=db.execute('INSERT INTO locations(name,parent_id,description,notes,qr_token,nfc_uid,photo) VALUES(?,?,?,?,?,?,?)',(name,parent,data.get('description',''),data.get('notes',''),token,data.get('nfc_uid','').strip(),data.get('photo','')))
                     return self.send_json({'id':cur.lastrowid,'qr_token':token},201)
@@ -462,18 +463,24 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({'ok':True})
                 m=re.fullmatch(r'/api/locations/(\d+)',path)
                 if m:
-                    lid=int(m.group(1)); parent=d.get('parent_id') or None
-                    if parent==lid: raise ValueError('Ein Lagerort kann nicht sein eigener übergeordneter Ort sein.')
-                    descendants={lid}; changed=True
-                    while changed:
-                        changed=False
-                        for r in db.execute('SELECT id,parent_id FROM locations'):
-                            if r['parent_id'] in descendants and r['id'] not in descendants: descendants.add(r['id']); changed=True
-                    if parent in descendants: raise ValueError('Verschieben würde eine Hierarchie-Schleife erzeugen.')
-                    uid=d.get('nfc_uid','').strip()
-                    cur=db.execute('UPDATE locations SET name=?,parent_id=?,description=?,notes=?,nfc_uid=?,photo=? WHERE id=?',(d['name'].strip(),parent,d.get('description',''),d.get('notes',''),uid,d.get('photo',''),lid))
-                    if not cur.rowcount: return self.send_json({'error':'Lagerort nicht gefunden'},404)
+                    lid=int(m.group(1))
+                    db.execute('BEGIN IMMEDIATE')
+                    old=db.execute('SELECT * FROM locations WHERE id=?',(lid,)).fetchone()
+                    if not old: return self.send_json({'error':'Lagerort nicht gefunden'},404)
+                    parent=parse_parent(d.get('parent_id',old['parent_id']))
+                    name=d.get('name',old['name']).strip()
+                    validate_parent(db,lid,parent,name)
+                    uid=d.get('nfc_uid',old['nfc_uid']).strip()
+                    db.execute('UPDATE locations SET name=?,parent_id=?,description=?,notes=?,nfc_uid=?,photo=? WHERE id=?',(name,parent,d.get('description',old['description']),d.get('notes',old['notes']),uid,d.get('photo',old['photo']),lid))
+                    db.commit()
                     return self.send_json({'ok':True})
+                m=re.fullmatch(r'/api/locations/(\d+)/move',path)
+                if m:
+                    if 'parent_id' not in d or 'expected_parent_id' not in d: raise ValueError('Ziel und bisheriger Oberort erforderlich.')
+                    db.execute('BEGIN IMMEDIATE')
+                    result=move_location(db,int(m.group(1)),d['parent_id'],d['expected_parent_id'])
+                    db.commit()
+                    return self.send_json(result)
                 m=re.fullmatch(r'/api/manufacturers/(\d+)',path)
                 if m:
                     cur=db.execute('UPDATE manufacturers SET name=?,website=?,notes=? WHERE id=?',(d['name'].strip(),d.get('website',''),d.get('notes',''),int(m.group(1))))
