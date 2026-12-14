@@ -61,7 +61,8 @@ def normalize(data):
         row={k:text_field(a.get(k),f"Artikel {i} / {k}",k in ("name","einheit")) for k in FIELDS-{"menge","lagerort"}}
         row["menge"]=float(q)
         row["lagerort"]=path_field(a["lagerort"],f"Artikel {i}")
-        row["typ"]=row["typ"] or "Werkzeug"
+        if row["typ"] and row["typ"] not in ("Werkzeug","Elektrowerkzeug","Verbrauchsmaterial","Material","Maschine","Sonstiges"):
+            raise ValueError(f"Artikel {i}: unbekannter Artikeltyp.")
         articles.append(row)
     paths={tuple(norm(p) for p in path[:n]) for path in locations+[a["lagerort"] for a in articles] for n in range(1,len(path)+1)}
     if len(paths)>1000: raise ValueError("Maximal 1000 Hierarchieebenen pro Datei.")
@@ -69,7 +70,7 @@ def normalize(data):
 
 def plan(db,data):
     data=normalize(data)
-    fingerprint=digest({k:v for k,v in data.items() if k!="import_id"})
+    fingerprint=digest({"format":data["format"],"lagerorte":sorted(data["lagerorte"],key=canonical),"artikel":sorted(data["artikel"],key=canonical)})
     # A previous committed import must never reapply a snapshot after stock changes.
     prior=db.execute("SELECT import_id,fingerprint FROM inventory_imports WHERE import_id=? OR fingerprint=?",(data["import_id"],fingerprint)).fetchone()
     if prior:
@@ -87,7 +88,7 @@ def plan(db,data):
             if len(matches)>1: raise ValueError("Mehrdeutiger Lagerort: "+" › ".join(parts))
             if matches: loc=matches[0]
             else:
-                loc={"id":"L"+str(len(new_locations)+1),"name":part,"parent_id":parent}
+                loc={"id":"L"+str(len(new_locations)+1),"name":part,"parent_id":parent,"path":actual+[part]}
                 new_locations.append(loc)
                 locations.append(loc)
             parent=loc["id"];actual.append(loc["name"])
@@ -116,7 +117,7 @@ def plan(db,data):
                 raise ValueError(f"Artikel {i}: Seriennummer existiert bereits unter anderem Artikelnamen.")
             if any(norm(r["name"])==norm(a["name"]) for r in items):
                 warnings.append(f"Artikel {i}: ähnlicher Artikel vorhanden, separate Neuanlage prüfen.")
-            item={"id":"I"+str(len(new_items)+1),"name":a["name"],"manufacturer_id":mid,"model":a["modell"],"part_number":a["artikelnummer"],"serial_number":a["seriennummer"],"unit":a["einheit"],"item_type":a["typ"],"description":a["beschreibung"]}
+            item={"id":"I"+str(len(new_items)+1),"name":a["name"],"manufacturer_id":mid,"model":a["modell"],"part_number":a["artikelnummer"],"serial_number":a["seriennummer"],"unit":a["einheit"],"item_type":a["typ"] or "Werkzeug","description":a["beschreibung"]}
             items.append(item);new_items.append(item)
         key=(item["id"],lid)
         if key in seen: raise ValueError(f"Artikel {i}: gleicher Artikel am selben Lagerort doppelt enthalten; Mengen zusammenfassen.")
