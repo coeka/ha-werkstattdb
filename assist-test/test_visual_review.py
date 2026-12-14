@@ -100,6 +100,52 @@ class VisualTest(BookingTest):
         self.event(n,"cancel")
         self.assertEqual(self.count(),0)
 
+    def test_spoken_hierarchy_under_existing_cabinet(self):
+        with sqlite3.connect(self.path) as db:
+            db.executescript("INSERT INTO locations VALUES(2,'Schrank 5',1,'s5'); INSERT INTO locations VALUES(3,'Fach 2',2,'f2');")
+        before=self.path.read_bytes()
+        v=self.submit(self.entry(lagerort="Schrank fünf Fach zwei Kiste drei",menge=5))
+        self.assertTrue(v["can_commit"])
+        self.assertTrue(v["rows"][0]["new_location"])
+        self.assertEqual(v["rows"][0]["location_parent_id"],3)
+        self.assertEqual(v["rows"][0]["fields"]["lagerort"],"Garage › Schrank 5 › Fach 2 › Kiste 3")
+        self.assertEqual(before,self.path.read_bytes())
+        self.event(v,"commit",confirmed=True,confirm_new=True)
+        with sqlite3.connect(self.path) as db:
+            box=db.execute("SELECT id,parent_id,qr_token FROM locations WHERE name='Kiste 3'").fetchone()
+            self.assertEqual(box[1],3)
+            self.assertTrue(box[2].startswith("WDB-LOC-"))
+            self.assertEqual(db.execute("SELECT quantity FROM item_locations WHERE item_id=1 AND location_id=?",(box[0],)).fetchone()[0],5)
+            self.assertEqual(db.execute("SELECT count(*) FROM locations").fetchone()[0],4)
+
+    def test_spoken_hierarchy_ambiguous_parent(self):
+        with sqlite3.connect(self.path) as db:
+            db.executescript("INSERT INTO locations VALUES(2,'Schrank 5',1,'s5'); INSERT INTO locations VALUES(3,'Werkstatt',NULL,'w'); INSERT INTO locations VALUES(4,'Schrank 5',3,'s5b');")
+        v=self.submit(self.entry(lagerort="Schrank fünf Kiste drei"))
+        self.assertFalse(v["can_commit"])
+        self.assertTrue(v["articles"][0]["location_parent_ambiguous"])
+        with self.assertRaises(ValueError): self.event(v,"commit",confirmed=True,confirm_new=True)
+        n=self.event(v,"revise",output={"artikel":[self.entry(lagerort="Garage, Schrank 5, Kiste 3")]})
+        self.assertTrue(n["can_commit"])
+        self.assertEqual(n["rows"][0]["location_parent_id"],2)
+        self.assertEqual(self.count(),0)
+
+    def test_stale_hierarchy_cannot_recreate_old_parent(self):
+        with sqlite3.connect(self.path) as db:
+            db.executescript("INSERT INTO locations VALUES(2,'Schrank 5',1,'s5'); INSERT INTO locations VALUES(3,'Schrank 1',1,'s1'); INSERT INTO locations VALUES(4,'Kiste 3',2,'box');")
+        old=self.submit(self.entry(lagerort="Schrank 5 Kiste 3"))
+        new=self.submit(self.entry(lagerort="Schrank 5 Kiste 3 Fach 2"))
+        from location_tree import move_location
+        with sqlite3.connect(self.path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            move_location(db,4,3,2)
+        for v in (old,new):
+            with self.assertRaises(ValueError): self.event(v,"commit",confirmed=True,confirm_new=True)
+        self.assertEqual(self.count(),0)
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM locations").fetchone()[0],4)
+            self.assertEqual(db.execute("SELECT parent_id,qr_token FROM locations WHERE id=4").fetchone(),(3,"box"))
+
     def test_visual_replay(self):
         v=self.submit(self.entry())
         def attempt(_):
