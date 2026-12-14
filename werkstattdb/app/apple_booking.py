@@ -3,7 +3,7 @@ import math
 import sqlite3
 import uuid
 from contextlib import closing
-from apple_preview import norm, path_norm, clean
+from apple_preview import norm, path_norm, path_parts, clean
 
 def make_plan(value):
     rows = []
@@ -21,12 +21,15 @@ def make_plan(value):
             blockers.append(f"Artikel {i}: Entnahme nur aus vorhandenem Artikel und Lagerort möglich.")
         if a and f["einheit"] and norm(a[0]["unit"]) != norm(f["einheit"]):
             blockers.append(f"Artikel {i}: Mengeneinheit korrigieren.")
+        if article.get("location_parent_ambiguous"):
+            blockers.append(f"Artikel {i}: Übergeordneter Lagerort nicht eindeutig.")
         if not b and f["lagerort"] and len(path_norm(f["lagerort"])) < 2:
             blockers.append(f"Artikel {i}: Für einen neuen Lagerort bitte vollständigen Pfad mit Oberort angeben.")
         rows.append({"fields":f, "item_id":a[0]["id"] if len(a)==1 else None,
                      "location_id":b[0] if len(b)==1 else None,
                      "manufacturer_id":c[0]["id"] if len(c)==1 else None,
-                     "location_name":article["location_names"][0] if len(b)==1 else None})
+                     "location_name":article["location_names"][0] if len(b)==1 else None,
+                     "location_parent_id":article.get("location_parent_id"),"location_parent_path":article.get("location_parent_path")})
     return rows, blockers
 
 def plan_speech(rows):
@@ -98,13 +101,20 @@ def book(db_path, rows):
                     raise ValueError("Lagerort inzwischen vorhanden. Neue Vorschau erforderlich.")
                 # Full paths only; never guess an existing partial parent.
                 parent=None
-                for index,part in enumerate(wanted):
+                for part,label in zip(wanted,path_parts(f["lagerort"])):
                     candidates=[r for r in db.execute("SELECT id,name FROM locations WHERE parent_id IS ?",(parent,)) if path_norm(r["name"])==(part,)]
                     if len(candidates)>1:
                         raise ValueError("Lagerort-Hierarchie mehrdeutig.")
-                    parent=candidates[0]["id"] if candidates else db.execute("INSERT INTO locations(name,parent_id,qr_token) VALUES(?,?,?)",(part,parent,"WDB-LOC-"+uuid.uuid4().hex)).lastrowid
+                    parent=candidates[0]["id"] if candidates else db.execute("INSERT INTO locations(name,parent_id,qr_token) VALUES(?,?,?)",(label,parent,"WDB-LOC-"+uuid.uuid4().hex)).lastrowid
                 created_locations[wanted]=parent
                 return parent
+            # Validate existing ancestors before any batch write; a moved cabinet
+            # must not silently be recreated at its old path.
+            paths=all_paths()
+            for row in rows:
+                parent=row.get("location_parent_id")
+                if parent is not None and paths.get(parent)!=path_norm(row["location_parent_path"]):
+                    raise ValueError("Übergeordneter Lagerort wurde verschoben. Neue Vorschau erforderlich.")
             for row in rows:
                 f=clean(row["fields"])
                 mid=maker_id(row)
