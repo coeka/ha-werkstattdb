@@ -128,7 +128,7 @@ def plan(db,data):
             if found: old=found[0]
         before=old if old is not None else 0
         if not math.isfinite(before): raise ValueError("Ungültiger vorhandener Bestand.")
-        rows.append({"article":a,"item_id":item["id"],"location_id":lid,"path":path,"before":before,"after":a["menge"],"delta":a["menge"]-before,"existing_stock":old is not None,"existing_item":type(item["id"]) is int,"matched_item":item})
+        rows.append({"article":a,"item_id":item["id"],"location_id":lid,"path":path,"before":before,"after":a["menge"],"delta":a["menge"]-before,"existing_stock":old is not None,"existing_item":type(item["id"]) is int,"matched_item":item,"matched_maker":next((m["name"] for m in makers if m["id"]==item["manufacturer_id"]),"")})
     return {"import_id":data["import_id"],"fingerprint":fingerprint,"rows":rows,"new_locations":new_locations,"new_makers":new_makers,"new_items":new_items,"warnings":warnings,
             "changes_existing":any(r["existing_stock"] and r["delta"]!=0 for r in rows),
             "has_new":bool(new_locations or new_makers or new_items)}
