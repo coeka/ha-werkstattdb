@@ -10,6 +10,8 @@ from urllib.error import URLError, HTTPError
 import qrcode
 from apple_preview import instructions as apple_instructions, preview as apple_preview
 from location_tree import parent_id as parse_parent, validate_parent, move_location
+import batch_import
+from contextlib import closing
 from qrcode.image.svg import SvgPathImage
 
 DATA=Path('/config'); DATA.mkdir(parents=True,exist_ok=True)
@@ -37,6 +39,7 @@ def init_db():
         CREATE TABLE IF NOT EXISTS item_documents(id INTEGER PRIMARY KEY,item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,name TEXT NOT NULL,doc_type TEXT DEFAULT 'Sonstiges',webdav_path TEXT NOT NULL,content_type TEXT DEFAULT '',size INTEGER DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
         CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
         """)
+        batch_import.init(db)
         migrations={
           'locations':{'qr_token':"TEXT",'nfc_uid':"TEXT DEFAULT ''",'photo':"TEXT DEFAULT ''"},
           'items':{'supplier_id':"INTEGER REFERENCES suppliers(id) ON DELETE SET NULL",'category_id':"INTEGER REFERENCES categories(id) ON DELETE SET NULL",'photo':"TEXT DEFAULT ''"}
@@ -247,6 +250,8 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/apple/visual':
             if self.client_address[0]!='172.30.32.2' or VISUAL_REVIEW is None: return self.send_json({'error':'Sprachvorschau nicht verfügbar.'},403)
             return self.send_json(VISUAL_REVIEW.inbox())
+        if path=='/batch-import.js':
+            return self.send_bytes((STATIC/'batch-import.js').read_bytes(),'application/javascript; charset=utf-8')
         if path=='/visual-review.js':
             return self.send_bytes((STATIC/'visual-review.js').read_bytes(),'application/javascript; charset=utf-8')
         if path=='/api/apple/instructions':
@@ -304,6 +309,20 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path=urlparse(self.path).path
         try:
+            if path in ('/api/import/preview','/api/import/commit'):
+                if self.client_address[0]!='172.30.32.2': return self.send_json({'error':'Import nur über Home Assistant Ingress.'},403)
+                n=int(self.headers.get('Content-Length','0'))
+                if not 0<n<=batch_import.MAX_BYTES or 'application/json' not in self.headers.get('Content-Type',''): raise ValueError('JSON-Anfrage erforderlich (maximal 1 MB).')
+                try: data=json.loads(self.rfile.read(n))
+                except (ValueError,RecursionError): raise ValueError('Ungültige JSON-Datei.') from None
+                if not isinstance(data,dict): raise ValueError('JSON-Objekt erforderlich.')
+                with closing(connect()) as db:
+                    if path.endswith('/preview'):
+                        db.execute('BEGIN')
+                        result=batch_import.preview(db,data)
+                    else:
+                        result=batch_import.commit(db,data.get('data'),data.get('approval'),data.get('confirmed'),data.get('confirm_new'),data.get('confirm_existing'))
+                    return self.send_json(result)
             if path=='/api/apple/visual':
                 if self.client_address[0]!='172.30.32.2' or VISUAL_REVIEW is None: return self.send_json({'error':'Sprachvorschau nicht verfügbar.'},403)
                 n=int(self.headers.get('Content-Length','0'))
