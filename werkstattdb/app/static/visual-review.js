@@ -30,6 +30,8 @@
       const f=a.fields;
       node(box,'h3',f.name||'Neuer Eintrag');
       node(box,'p', (f.richtung==='in'?'+':f.richtung==='out'?'−':'')+(f.menge??'?')+' '+(f.einheit||'')+' · '+(row.location_name||f.lagerort||'Lagerort fehlt'));
+      if(f.hersteller||f.modell)node(box,'p',[f.hersteller,f.modell].filter(Boolean).join(' · '));
+      if(f.beschreibung)node(box,'p',f.beschreibung);
       if(row.new_article)node(box,'p','NEU: Artikel wird angelegt.');
       else if(row.item_id)node(box,'p','Vorhandener Artikel');
       else node(box,'p','Artikel noch nicht eindeutig zugeordnet.');
@@ -98,7 +100,7 @@
       else{root.replaceChildren();active=null;syncControls=()=>{};node(root,'h3','Offene Vorschauen');for(const v of [...data.reviews].reverse())button(root,v.articles.map(a=>a.fields.name||'?').join(', '),()=>render(v));}
     }catch(e){if(requestId===generation)status.textContent=e.message;}
   }
-  document.getElementById('visual-refresh').addEventListener('click',()=>{if(!dirty)refresh();else status.textContent='Bitte Änderungen prüfen oder abbrechen.';});
+  document.getElementById('visual-refresh').addEventListener('click',()=>{if(!dirty&&!busy)refresh(true);else if(dirty)status.textContent='Bitte Änderungen prüfen oder abbrechen.';});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
   window.addEventListener('focus',()=>refresh());
   refresh();
