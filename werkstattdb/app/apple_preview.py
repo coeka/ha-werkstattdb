@@ -15,7 +15,7 @@ FIELDS = {
     "modell": "Exakte Modellnummer",
     "menge": "Positive Zahl",
     "einheit": "Mengeneinheit",
-    "lagerort": "Vollständiger hierarchischer Lagerort",
+    "lagerort": "Vollständiger hierarchischer Lagerort von außen nach innen, durch Kommas getrennt",
     "richtung": "in für Zugang, out für Entnahme; sonst null",
     "beschreibung": "Weitere ausdrücklich genannte Eigenschaften"
 }
@@ -31,7 +31,10 @@ def instructions():
         "Ein Objekt je Artikeltyp, niemals Werkzeuge in Beschreibungen anderer Artikel verstecken. "
          "Hersteller, Modell und Farbe gelten ausschließlich für den ausdrücklich zugehörigen Artikel. "
         "Eine Modellnummer ist kein Hersteller. Wenn kein Hersteller genannt wird, hersteller null. "
-        "Nur ausdrücklich gemeinsame Angaben auf mehrere Artikel übertragen. "
+         "Nur ausdrücklich gemeinsame Angaben auf mehrere Artikel übertragen. "
+        "Lagerorte immer von außen nach innen als getrennte Ebenen angeben: Werkstatt, Schrank 5, Fach 2, Kiste 3. "
+        "Bei Kiste 3 in Fach 2 von Schrank 5 lautet der Pfad Schrank 5, Fach 2, Kiste 3. "
+        "Keine Ebenen erfinden oder Kisten mit Artikeln verwechseln. Keine Lagerortverschiebungen als Bestandsbuchung interpretieren. "
         "Artikelname ohne Hersteller und Modell, aber mit allen Maßen, Gewinden und Größen. "
         "Modellnummern vollständig und unverändert. Gekauft, erhalten, hinzugefügt = in; "
         "verbraucht, entnommen = out. Bei unklarer Absicht null; keine Buchung selbst ausführen. "
@@ -46,13 +49,18 @@ def instructions():
 def norm(value):
     return re.sub(r"\s+", " ", value.strip()).casefold()
 
-def path_norm(value):
+def path_parts(value):
+    """Normalize spoken numbered levels while preserving labels for new locations."""
     words = {"eins":"1","ein":"1","eine":"1","zwei":"2","drei":"3","vier":"4","fünf":"5","sechs":"6","sieben":"7","acht":"8","neun":"9","zehn":"10"}
-    value = norm(value)
-    value = re.sub(r"\b(schrank|fach|regal|schublade|box)\s+(eins|ein|eine|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn)\b",
-                   lambda m: m[1]+" "+words[m[2]], value)
-    value = re.sub(r"\s+(?=(?:schrank|fach|regal|schublade|box)\s+\d+\b)", ",", value)
-    return tuple(norm(part) for part in re.split(r"[,›>]", value) if part.strip())
+    levels = r"schrank|fach|regal|schublade|box|kiste|behälter|container|koffer|lade"
+    value = re.sub(r"\s+", " ", value.strip())
+    value = re.sub(r"\b("+levels+r")\s+(eins|ein|eine|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn)\b",
+                   lambda m: m[1]+" "+words[m[2].casefold()], value, flags=re.IGNORECASE)
+    value = re.sub(r"\s+(?=(?:"+levels+r")\s+\d+\b)", ",", value, flags=re.IGNORECASE)
+    return tuple(part.strip() for part in re.split(r"[,›>]",value) if part.strip())
+
+def path_norm(value):
+    return tuple(norm(part) for part in path_parts(value))
 
 def clean(entry):
     if not isinstance(entry, dict) or set(entry) != set(FIELDS):
@@ -123,6 +131,14 @@ def preview(db_path, transcript, output):
             lid = row["parent_id"]
         return tuple(part for p in reversed(parts) for part in path_norm(p))
     paths = {lid: full_path(lid) for lid in locations}
+    def display_path(lid):
+        parts,seen=[],set()
+        while lid is not None and lid in locations and lid not in seen:
+            seen.add(lid)
+            row=locations[lid]
+            parts.insert(0,row["name"])
+            lid=row["parent_id"]
+        return " › ".join(parts)
     result, questions = [], []
     seen_locations = set()
     seen_makers = set()
@@ -148,6 +164,26 @@ def preview(db_path, transcript, output):
             matches = [r for r in matches if any(m["id"] == r["manufacturer_id"] for m in maker_matches)]
         wanted = path_norm(e["lagerort"]) if e["lagerort"] else ()
         locs = [lid for lid, p in paths.items() if wanted and p and p[-len(wanted):] == wanted]
+        parent_ambiguous=False
+        parent_id=None
+        parent_path=None
+        # A missing leaf under a uniquely identified existing parent may be created
+        # below that parent, not as a duplicate top-level cabinet.
+        if wanted and not locs:
+            for n in range(len(wanted)-1,0,-1):
+                prefix=wanted[:n]
+                parents=[lid for lid,p in paths.items() if p and p[-n:]==prefix]
+                if not parents:
+                    continue
+                if len(parents)>1:
+                    parent_ambiguous=True
+                    questions.append(f"Artikel {i}: Übergeordneter Lagerort mehrdeutig. Bitte vollständigen Pfad angeben.")
+                else:
+                    parent_id=parents[0]
+                    parent_path=display_path(parent_id)
+                    e["lagerort"]=parent_path+" › "+" › ".join(path_parts(e["lagerort"])[n:])
+                    wanted=path_norm(e["lagerort"])
+                break
         if e["name"] and len(matches) != 1:
             questions.append(f"Artikel {i}: Artikel eindeutig auswählen oder Neuanlage bestätigen.")
         if e["lagerort"] and len(locs) != 1 and path_norm(e["lagerort"]) not in seen_locations:
@@ -158,7 +194,7 @@ def preview(db_path, transcript, output):
             questions.append(f"Hersteller {e['hersteller']}: auswählen oder Neuanlage bestätigen.")
         if len(matches) == 1 and e["einheit"] and norm(matches[0]["unit"]) != norm(e["einheit"]):
             questions.append(f"Artikel {i}: Einheit stimmt nicht mit dem vorhandenen Artikel überein.")
-        result.append({"fields": e, "location_names": [" › ".join(paths[lid]) for lid in locs[:10]], "item_candidates": [dict(r) for r in matches[:10]],
+        result.append({"fields": e, "location_names": [display_path(lid) for lid in locs[:10]], "location_parent_ambiguous":parent_ambiguous, "location_parent_id":parent_id, "location_parent_path":parent_path, "item_candidates": [dict(r) for r in matches[:10]],
                        "location_candidates": locs[:10], "manufacturer_candidates": [dict(r) for r in maker_matches[:10]]})
     for key in ("hersteller", "beschreibung", "modell"):
         repeated = {}
