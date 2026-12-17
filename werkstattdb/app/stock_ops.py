@@ -72,6 +72,9 @@ def undo_plan(db,oid):
         item=db.execute("SELECT name,unit FROM items WHERE id=?",(iid,)).fetchone()
         if not item or item[1]!=r["unit"] or last!=r["last"] or quantity(db,iid,lid)!=r["after"]:
             raise ValueError("Spätere Änderung am Artikel oder Lagerort. Bitte Inventurkorrektur verwenden.")
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reservations'").fetchone():
+            held=db.execute("SELECT COALESCE(SUM(quantity),0) FROM reservations WHERE item_id=? AND location_id=?",(iid,lid)).fetchone()[0]
+            if r["before"]<held: raise ValueError("Storno würde reservierten Projektbestand unterschreiten.")
         r["name"]=item[0]
     paths=path_map(db)
     return [dict(r,full_path=paths.get(r["location_id"],"")) for r in grouped.values()]
@@ -131,6 +134,10 @@ def merge_plan(db,source,target):
     rows={r["id"]:r for r in catalog(db) if r["id"] in (source,target)}
     if len(rows)!=2: raise ValueError("Artikel nicht gefunden.")
     a,b=rows[source],rows[target]
+    for table in ("loans","maintenance","project_materials","item_links"):
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone():
+            sql="SELECT 1 FROM "+table+" WHERE item_id=?"+(" OR related_id=?" if table=="item_links" else "")
+            if db.execute(sql,(source,source) if table=="item_links" else (source,)).fetchone(): raise ValueError("Quellartikel hat Werkzeug-/Projektverknüpfungen. Ziel auswählen oder Verknüpfung zuerst klären.")
     if norm(a["unit"])!=norm(b["unit"]) or a["item_type"]!=b["item_type"]: raise ValueError("Einheit und Artikeltyp müssen übereinstimmen.")
     for k in ("manufacturer_id","model","part_number","serial_number"):
         if a.get(k) and b.get(k) and norm(a[k])!=norm(b[k]): raise ValueError("Abweichende Identifikationsdaten: "+k+". Erst fachlich klären.")

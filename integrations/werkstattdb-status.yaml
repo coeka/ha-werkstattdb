@@ -1,0 +1,58 @@
+# Optional Home Assistant package. Enable ha_status_enabled in add-on options.
+# secrets.yaml: werkstattdb_status_authorization: "Bearer <same 32+ ASCII token>"
+rest:
+  - resource: http://ce92733b-werkstattdb:8101/status
+    headers:
+      Authorization: !secret werkstattdb_status_authorization
+    scan_interval: 60
+    timeout: 10
+    sensor:
+      - name: WerkstattDB Artikel
+        unique_id: werkstattdb_articles
+        value_template: "{{ value_json.articles }}"
+      - name: WerkstattDB Mindestbestand
+        unique_id: werkstattdb_low_stock
+        value_template: "{{ value_json.low_stock }}"
+      - name: WerkstattDB Ausleihe
+        unique_id: werkstattdb_loans_open
+        value_template: "{{ value_json.loans_open }}"
+      - name: WerkstattDB Ausleihe überfällig
+        unique_id: werkstattdb_loans_overdue
+        value_template: "{{ value_json.loans_overdue }}"
+      - name: WerkstattDB Wartung fällig
+        unique_id: werkstattdb_maintenance_due
+        value_template: "{{ value_json.maintenance_due }}"
+      - name: WerkstattDB Werkzeuge nicht verfügbar
+        unique_id: werkstattdb_tools_unavailable
+        value_template: "{{ value_json.tools_unavailable }}"
+      - name: WerkstattDB Projekte offen
+        unique_id: werkstattdb_projects_open
+        value_template: "{{ value_json.projects_open }}"
+automation:
+  - id: werkstattdb_stock_warning
+    alias: WerkstattDB Mindestbestand unterschritten
+    trigger:
+      - platform: numeric_state
+        entity_id: sensor.werkstattdb_mindestbestand
+        above: 0
+    action:
+      - service: persistent_notification.create
+        data:
+          notification_id: werkstattdb_low_stock
+          title: WerkstattDB – Nachbestellen
+          message: "Artikel unter Mindestbestand: {{ states('sensor.werkstattdb_mindestbestand') }}. Nachbestellliste in WerkstattDB prüfen."
+  - id: werkstattdb_maintenance_warning
+    alias: WerkstattDB Wartung und Ausleihe
+    trigger:
+      - platform: numeric_state
+        entity_id: sensor.werkstattdb_wartung_fallig
+        above: 0
+      - platform: numeric_state
+        entity_id: sensor.werkstattdb_ausleihe_uberfallig
+        above: 0
+    action:
+      - service: persistent_notification.create
+        data:
+          notification_id: werkstattdb_tools_due
+          title: WerkstattDB – Termine
+          message: "Fällige Wartung oder überfällige Ausleihe. Bitte Werkzeugverwaltung prüfen."

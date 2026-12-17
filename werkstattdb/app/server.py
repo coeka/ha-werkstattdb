@@ -13,6 +13,9 @@ from location_tree import parent_id as parse_parent, validate_parent, move_locat
 import batch_import
 import catalog_search
 import stock_ops
+import workshop
+import ha_status
+import photo_review
 import math, os
 from contextlib import closing
 from qrcode.image.svg import SvgPathImage
@@ -43,6 +46,7 @@ def init_db():
         CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
         """)
         batch_import.init(db)
+        workshop.init(db)
         migrations={
           'locations':{'qr_token':"TEXT",'nfc_uid':"TEXT DEFAULT ''",'photo':"TEXT DEFAULT ''"},
           'items':{'supplier_id':"INTEGER REFERENCES suppliers(id) ON DELETE SET NULL",'category_id':"INTEGER REFERENCES categories(id) ON DELETE SET NULL",'photo':"TEXT DEFAULT ''"}
@@ -269,6 +273,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(VISUAL_REVIEW.inbox())
         if path=='/batch-import.js':
             return self.send_bytes((STATIC/'batch-import.js').read_bytes(),'application/javascript; charset=utf-8')
+        if path=='/workshop.js': return self.send_bytes((STATIC/'workshop.js').read_bytes(),'application/javascript; charset=utf-8')
         if path=='/management.js':
             return self.send_bytes((STATIC/'management.js').read_bytes(),'application/javascript; charset=utf-8')
         if path=='/visual-review.js':
@@ -288,6 +293,9 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/search':
                 try: return self.send_json(catalog_search.search(db,parse_qs(urlparse(self.path).query).get('q',[''])[0]))
                 except ValueError as e: return self.send_json({'error':str(e)},400)
+            if path=='/api/ha/status': return self.send_json(ha_status.summary(db))
+            if path=='/api/tools': return self.send_json(workshop.tool_list(db))
+            if path=='/api/projects': return self.send_json(workshop.project_list(db))
             if path=='/api/items':
                 rows=db.execute("""SELECT i.*,m.name manufacturer,s.name supplier,c.name category,COALESCE((SELECT SUM(quantity) FROM item_locations il WHERE il.item_id=i.id),0) stock FROM items i LEFT JOIN manufacturers m ON m.id=i.manufacturer_id LEFT JOIN suppliers s ON s.id=i.supplier_id LEFT JOIN categories c ON c.id=i.category_id ORDER BY i.name""").fetchall()
                 return self.send_json([dict(r) for r in rows])
@@ -371,6 +379,22 @@ class Handler(BaseHTTPRequestHandler):
             data=body(self)
             if not isinstance(data,dict): raise ValueError('JSON-Objekt erforderlich.')
             with connect() as db:
+                if path=='/api/photo/local-vision':
+                    if self.client_address[0]!='172.30.32.2': return self.send_json({'error':'Bildanalyse nur über Home Assistant Ingress.'},403)
+                    try: options=json.loads(Path('/data/options.json').read_text())
+                    except OSError: options={}
+                    return self.send_json(photo_review.visual_review(db,photo_review.local_vision(data.get('image'),options)))
+                if path=='/api/photo/visual':
+                    if self.client_address[0]!='172.30.32.2': return self.send_json({'error':'Bildanalyse nur über Home Assistant Ingress.'},403)
+                    return self.send_json(photo_review.visual_review(db,data.get('output')))
+                if path=='/api/photo/review':
+                    if self.client_address[0]!='172.30.32.2': return self.send_json({'error':'Fotoanalyse nur über Home Assistant Ingress.'},403)
+                    text=photo_review.ocr(data['image']) if data.get('image') else data.get('text','')
+                    return self.send_json(photo_review.suggestions(db,text))
+                if path.startswith('/api/tools/') or path.startswith('/api/projects/'):
+                    action=path.rsplit('/',1)[1]
+                    result=(workshop.tool_action if path.startswith('/api/tools/') else workshop.project_action)(db,action,data)
+                    db.commit();return self.send_json(result)
                 if path=='/api/stock/correct':
                     result=stock_ops.correction(db,data); db.commit()
                     return self.send_json(result)
@@ -529,7 +553,7 @@ class Handler(BaseHTTPRequestHandler):
                     ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif'}.get(data.get('content_type'),'jpg')
                     name=uuid.uuid4().hex+'.'+ext; (UPLOADS/name).write_bytes(raw)
                     return self.send_json({'url':'media/'+name},201)
-        except (KeyError,ValueError,TypeError,sqlite3.IntegrityError) as e: return self.send_json({'error':str(e)},400)
+        except (KeyError,ValueError,TypeError,OverflowError,sqlite3.IntegrityError) as e: return self.send_json({'error':str(e)},400)
         return self.send_json({'error':'Nicht gefunden'},404)
     def do_PUT(self):
         path=urlparse(self.path).path
@@ -539,7 +563,10 @@ class Handler(BaseHTTPRequestHandler):
             with connect() as db:
                 m=re.fullmatch(r'/api/items/(\d+)',path)
                 if m:
-                    iid=int(m.group(1)); cur=db.execute("""UPDATE items SET name=?,item_type=?,manufacturer_id=?,supplier_id=?,category_id=?,model=?,serial_number=?,part_number=?,unit=?,description=?,condition=?,min_stock=?,photo=? WHERE id=?""",
+                    iid=int(m.group(1)); db.execute('BEGIN IMMEDIATE')
+                    old=db.execute('SELECT unit FROM items WHERE id=?',(iid,)).fetchone()
+                    if old and old['unit']!=d.get('unit','Stück') and (db.execute('SELECT 1 FROM loans WHERE item_id=? AND returned_at IS NULL',(iid,)).fetchone() or db.execute('SELECT 1 FROM project_materials WHERE item_id=?',(iid,)).fetchone()): raise ValueError('Einheit wird durch Ausleihe oder Projekt verwendet.')
+                    cur=db.execute("""UPDATE items SET name=?,item_type=?,manufacturer_id=?,supplier_id=?,category_id=?,model=?,serial_number=?,part_number=?,unit=?,description=?,condition=?,min_stock=?,photo=? WHERE id=?""",
                       (d['name'].strip(),d.get('item_type','Werkzeug'),d.get('manufacturer_id') or None,d.get('supplier_id') or None,d.get('category_id') or None,d.get('model',''),d.get('serial_number',''),d.get('part_number',''),d.get('unit','Stück'),d.get('description',''),d.get('condition','Gut'),minimum(d.get('min_stock',0)),d.get('photo',''),iid))
                     if not cur.rowcount: return self.send_json({'error':'Artikel nicht gefunden'},404)
                     if 'aliases' in d: db.execute('UPDATE items SET aliases=? WHERE id=?',(catalog_search.aliases(d['aliases']),iid))
@@ -576,7 +603,7 @@ class Handler(BaseHTTPRequestHandler):
                     cur=db.execute('UPDATE suppliers SET name=?,website=?,email=?,phone=?,notes=? WHERE id=?',(d['name'].strip(),d.get('website',''),d.get('email',''),d.get('phone',''),d.get('notes',''),int(m.group(1))))
                     if not cur.rowcount: return self.send_json({'error':'Lieferant nicht gefunden'},404)
                     return self.send_json({'ok':True})
-        except (KeyError,ValueError,TypeError,sqlite3.IntegrityError) as e: return self.send_json({'error':str(e)},400)
+        except (KeyError,ValueError,TypeError,OverflowError,sqlite3.IntegrityError) as e: return self.send_json({'error':str(e)},400)
         return self.send_json({'error':'Nicht gefunden'},404)
     def do_DELETE(self):
         path=urlparse(self.path).path
@@ -613,6 +640,7 @@ if __name__=='__main__':
         if options.get('apple_preview_enabled') and options.get('assist_enabled'):
             VISUAL_REVIEW=VisualReview(DB_PATH,options.get('apple_booking_enabled',False))
         start_assist(DB_PATH,options=options,visual_review=VISUAL_REVIEW)
+        ha_status.start(DB_PATH,options)
     except (OSError, ValueError) as exc:
         print('Assist konnte nicht gestartet werden:', type(exc).__name__, flush=True)
     ThreadingHTTPServer(('0.0.0.0',8099),Handler).serve_forever()

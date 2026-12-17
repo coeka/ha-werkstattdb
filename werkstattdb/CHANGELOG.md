@@ -1,5 +1,20 @@
 # Änderungsprotokoll
 
+## 0.7.0
+- Projekte, Materialbedarf, verbindliche Reservierungen, Verbrauch, fehlende Materialien, Einkaufslisten sowie Plan-/Istkosten.
+
+## 0.6.0
+- Lokale OCR von Typenschildern und Verpackungen, Katalogabgleich und Vorschläge für vorhandene Lagerorte.
+- Geprüfter Import manueller Bild-KI-JSON-Auswertung aus dem Erstinventur-Chat, optionaler privater LAN-Vision-Server; keine automatische Buchung.
+
+## 0.5.0
+- Optionaler, token-geschützter Nur-Lese-Status und Home-Assistant-Paket für Bestände, Ausleihe und Wartung.
+- LED-Beleuchtung, neue Assist-Integration und QR-/NFC-Automatisierung ausdrücklich zurückgestellt.
+
+## 0.4.9
+- Werkzeugausleihe/Rückgabe, Defekt/Fehlt-Kennzeichnung, Wartungspläne und Verlauf, Zubehör/Ersatzteilbeziehungen.
+- Vorhandene Artikelbilder und Nextcloud-Dokumente bleiben nutzbar.
+
 ## 0.4.8
 - Mindestbestandsbasierte Nachbestellliste mit Textdatei-Export.
 - Gezählten Bestand je Lagerort mit Konfliktprüfung korrigieren.
