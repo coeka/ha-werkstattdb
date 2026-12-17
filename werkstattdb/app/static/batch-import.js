@@ -45,6 +45,8 @@
       node(box,'h3',(i+1)+'. '+a.name);
       node(box,'p',[a.hersteller,a.modell,a.artikelnummer,a.seriennummer].filter(Boolean).join(' · ')||'Keine weiteren Kennungen angegeben');
       if(a.beschreibung)node(box,'p',a.beschreibung);
+      if(a.synonyme)node(box,'p','Alternative Namen: '+a.synonyme);
+      if(a.eigenschaften)node(box,'p',Object.entries(a.eigenschaften).map(([k,v])=>k+': '+v).join(' · '));
       node(box,'p',r.path.join(' › '));
       node(box,'p',r.existing_item?'Vorhandener Artikel #'+r.item_id+' · '+[m.name,r.matched_maker,m.model,m.part_number,m.serial_number].filter(Boolean).join(' · '):'NEU: Artikel wird angelegt');
       node(box,'p','Bestand: '+fmt(r.before)+' → '+fmt(r.after)+' '+a.einheit+' ('+(r.delta>0?'+':'')+fmt(r.delta)+')');

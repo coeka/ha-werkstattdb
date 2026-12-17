@@ -20,7 +20,7 @@ jobs:
       - name: Install Python dependencies
         run: python -m pip install qrcode==8.2 PyYAML
       - name: Compile Python backend
-        run: python -m py_compile werkstattdb/app/server.py werkstattdb/app/assist_readonly.py werkstattdb/app/apple_preview.py werkstattdb/app/apple_booking.py werkstattdb/app/apple_dialog.py werkstattdb/app/visual_review.py werkstattdb/app/location_tree.py werkstattdb/app/batch_import.py
+        run: python -m py_compile werkstattdb/app/server.py werkstattdb/app/assist_readonly.py werkstattdb/app/apple_preview.py werkstattdb/app/apple_booking.py werkstattdb/app/apple_dialog.py werkstattdb/app/visual_review.py werkstattdb/app/location_tree.py werkstattdb/app/batch_import.py werkstattdb/app/catalog_search.py werkstattdb/app/stock_ops.py
       - name: Test Assist lookup
         run: python assist-test/test_assist.py
       - name: Test Apple preview
@@ -35,12 +35,17 @@ jobs:
         run: python assist-test/test_location_tree.py
       - name: Test stocktake batch import
         run: python assist-test/test_batch_import.py
+      - name: Test stock operations and duplicate merging
+        run: python assist-test/test_stock_ops.py
+      - name: Test HTTP inventory integration
+        run: python assist-test/test_http_inventory.py
       - name: Check JavaScript syntax
         run: |
           node --check werkstattdb/app/static/app.js
           node --check werkstattdb/app/static/apple-test.js
           node --check werkstattdb/app/static/visual-review.js
           node --check werkstattdb/app/static/batch-import.js
+          node --check werkstattdb/app/static/management.js
       - name: Validate Home Assistant YAML
         run: |
           python - <<'PY'

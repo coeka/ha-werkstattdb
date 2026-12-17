@@ -9,21 +9,25 @@ from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
 def lookup(db_path, query):
-    query = query.strip().casefold()
-    if not query or len(query) > 200:
+    from catalog_search import search, norm
+    query = query.strip()
+    if not query or len(query) > 250:
         return "Bitte nenne einen Artikel."
     with closing(sqlite3.connect(Path(db_path).as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
-        rows = db.execute("""SELECT i.name, i.unit, COALESCE(SUM(l.quantity),0)
-            FROM items i LEFT JOIN item_locations l ON l.item_id=i.id
-            GROUP BY i.id ORDER BY i.name""").fetchall()
-    exact = [r for r in rows if r[0].casefold() == query]
-    matches = exact or [r for r in rows if query in r[0].casefold()]
+        db.execute("BEGIN")
+        matches = search(db, query)
+    exact = [r for r in matches if norm(r["name"]) == norm(query)]
+    matches = exact or matches
     if not matches:
         return "Kein passender Artikel gefunden."
     if len(matches) != 1:
-        return "Mehrere Artikel gefunden: " + ", ".join(r[0] for r in matches[:5]) + ". Bitte genauer angeben."
-    name, unit, quantity = matches[0]
-    return f"Bestand {name}: {quantity:g} {unit}."
+        return "Mehrere Artikel gefunden: " + ", ".join(r["name"] for r in matches[:5]) + ". Bitte genauer angeben."
+    r=matches[0]
+    speech=f"Bestand {r['name']}: {r['stock']:g} {r['unit']}."
+    places=[p for p in r["locations"] if p["quantity"]>0]
+    if places:
+        speech+=" Lagerorte: "+ "; ".join(f"{p['full_path']}, {p['quantity']:g} {r['unit']}" for p in places[:8])+"."
+    return speech
 
 def start_assist(db_path, options=None, address=("0.0.0.0", 8100), visual_review=None):
     if options is None:

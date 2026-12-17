@@ -11,10 +11,13 @@ import qrcode
 from apple_preview import instructions as apple_instructions, preview as apple_preview
 from location_tree import parent_id as parse_parent, validate_parent, move_location
 import batch_import
+import catalog_search
+import stock_ops
+import math, os
 from contextlib import closing
 from qrcode.image.svg import SvgPathImage
 
-DATA=Path('/config'); DATA.mkdir(parents=True,exist_ok=True)
+DATA=Path(os.environ.get('WERKSTATTDB_DATA','/config')); DATA.mkdir(parents=True,exist_ok=True)
 DB_PATH=DATA/'werkstattdb.db'; STATIC=Path('/app/static'); UPLOADS=DATA/'uploads'
 UPLOADS.mkdir(exist_ok=True)
 VISUAL_REVIEW=None
@@ -61,6 +64,11 @@ def body(h):
     if 'application/json' in ct: return json.loads(raw or b'{}')
     return {'_raw':raw}
 
+def minimum(value):
+    n=float(value)
+    if not math.isfinite(n) or not 0<=n<=1e9: raise ValueError('Mindestbestand zwischen 0 und 1 Milliarde erforderlich.')
+    return n
+
 def loc_rows(db):
     rows=[dict(r) for r in db.execute('SELECT * FROM locations')]; by={r['id']:r for r in rows}
     def path(r,seen=None):
@@ -70,6 +78,15 @@ def loc_rows(db):
         return path(p,seen)+' › '+r['name'] if p else r['name']
     for r in rows: r['full_path']=path(r)
     return sorted(rows,key=lambda x:x['full_path'].casefold())
+
+def location_contents(db,lid):
+    paths=catalog_search.path_map(db)
+    rows=db.execute("""WITH RECURSIVE descendants(id) AS (
+        SELECT ? UNION SELECT l.id FROM locations l JOIN descendants d ON l.parent_id=d.id
+    ) SELECT i.id,i.name,i.item_type,i.unit,il.quantity,il.location_id
+      FROM item_locations il JOIN items i ON i.id=il.item_id JOIN descendants d ON d.id=il.location_id
+      WHERE il.quantity<>0 ORDER BY i.name,il.location_id""",(lid,))
+    return [dict(r,full_path=paths.get(r['location_id'],'')) for r in rows]
 
 def dav_request(method, path='', data=None, content_type='application/octet-stream'):
     with connect() as db:
@@ -252,6 +269,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(VISUAL_REVIEW.inbox())
         if path=='/batch-import.js':
             return self.send_bytes((STATIC/'batch-import.js').read_bytes(),'application/javascript; charset=utf-8')
+        if path=='/management.js':
+            return self.send_bytes((STATIC/'management.js').read_bytes(),'application/javascript; charset=utf-8')
         if path=='/visual-review.js':
             return self.send_bytes((STATIC/'visual-review.js').read_bytes(),'application/javascript; charset=utf-8')
         if path=='/api/apple/instructions':
@@ -265,6 +284,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_bytes(raw,doc['content_type'] or mimetypes.guess_type(doc['name'])[0] or 'application/octet-stream')
             except ValueError as e: return self.send_json({'error':str(e)},502)
         with connect() as db:
+            db.execute('BEGIN')
+            if path=='/api/search':
+                try: return self.send_json(catalog_search.search(db,parse_qs(urlparse(self.path).query).get('q',[''])[0]))
+                except ValueError as e: return self.send_json({'error':str(e)},400)
             if path=='/api/items':
                 rows=db.execute("""SELECT i.*,m.name manufacturer,s.name supplier,c.name category,COALESCE((SELECT SUM(quantity) FROM item_locations il WHERE il.item_id=i.id),0) stock FROM items i LEFT JOIN manufacturers m ON m.id=i.manufacturer_id LEFT JOIN suppliers s ON s.id=i.supplier_id LEFT JOIN categories c ON c.id=i.category_id ORDER BY i.name""").fetchall()
                 return self.send_json([dict(r) for r in rows])
@@ -273,8 +296,14 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/suppliers': return self.send_json([dict(r) for r in db.execute('SELECT * FROM suppliers ORDER BY name')])
             if path=='/api/categories': return self.send_json([dict(r) for r in db.execute('SELECT * FROM categories ORDER BY name')])
             if path=='/api/stock':
-                rows=db.execute("""SELECT sm.*,i.name item_name,i.unit,l.name location_name FROM stock_movements sm JOIN items i ON i.id=sm.item_id JOIN locations l ON l.id=sm.location_id ORDER BY sm.id DESC LIMIT 200""")
-                return self.send_json([dict(r) for r in rows])
+                return self.send_json(stock_ops.history(db))
+            if path=='/api/stock/shopping': return self.send_json(stock_ops.shopping(db))
+            if path=='/api/items/duplicates': return self.send_json(stock_ops.duplicates(db))
+            if path=='/api/items/merges':
+                return self.send_json([dict(id=r['id'],source_id=r['source_id'],target_id=r['target_id'],created_at=r['created_at'],source=json.loads(r['snapshot'])['source']['name'],target=json.loads(r['snapshot'])['target']['name']) for r in db.execute('SELECT * FROM item_merges ORDER BY id DESC LIMIT 50')])
+            if path=='/api/stock/undo-preview':
+                try: return self.send_json(stock_ops.undo_plan(db,parse_qs(urlparse(self.path).query).get('id',[''])[0]))
+                except ValueError as e: return self.send_json({'error':str(e)},400)
             if path=='/api/settings':
                 cfg={r['key']:r['value'] for r in db.execute('SELECT * FROM app_settings')}; cfg.pop('nextcloud_password',None)
                 return self.send_json(cfg)
@@ -283,9 +312,10 @@ class Handler(BaseHTTPRequestHandler):
                 iid=int(m.group(1)); item=db.execute('SELECT i.*,m.name manufacturer,s.name supplier,c.name category FROM items i LEFT JOIN manufacturers m ON m.id=i.manufacturer_id LEFT JOIN suppliers s ON s.id=i.supplier_id LEFT JOIN categories c ON c.id=i.category_id WHERE i.id=?',(iid,)).fetchone()
                 if not item: return self.send_json({'error':'Artikel nicht gefunden'},404)
                 locs=db.execute('SELECT il.*,l.name location_name,l.qr_token FROM item_locations il JOIN locations l ON l.id=il.location_id WHERE il.item_id=? ORDER BY l.name',(iid,)).fetchall()
+                paths=catalog_search.path_map(db)
                 docs=db.execute('SELECT * FROM item_documents WHERE item_id=? ORDER BY created_at DESC',(iid,)).fetchall()
                 moves=db.execute('SELECT sm.*,l.name location_name FROM stock_movements sm JOIN locations l ON l.id=sm.location_id WHERE item_id=? ORDER BY id DESC LIMIT 50',(iid,)).fetchall()
-                return self.send_json({'item':dict(item),'locations':[dict(x) for x in locs],'documents':[dict(x) for x in docs],'movements':[dict(x) for x in moves]})
+                return self.send_json({'item':dict(item),'locations':[dict(x,full_path=paths.get(x['location_id'],'')) for x in locs],'documents':[dict(x) for x in docs],'movements':[dict(x) for x in moves]})
             m=re.fullmatch(r'/api/locations/(\d+)/qr\.svg',path)
             if m:
                 loc=db.execute('SELECT qr_token FROM locations WHERE id=?',(int(m.group(1)),)).fetchone()
@@ -296,14 +326,15 @@ class Handler(BaseHTTPRequestHandler):
             if m:
                 lid=int(m.group(1)); loc=next((x for x in loc_rows(db) if x['id']==lid),None)
                 if not loc: return self.send_json({'error':'Lagerort nicht gefunden'},404)
-                items=db.execute('SELECT i.id,i.name,i.item_type,i.unit,il.quantity FROM item_locations il JOIN items i ON i.id=il.item_id WHERE il.location_id=? AND il.quantity<>0 ORDER BY i.name',(lid,))
+                items=location_contents(db,lid)
                 return self.send_json({'location':loc,'items':[dict(x) for x in items]})
             if path=='/api/locations/resolve':
                 token=parse_qs(urlparse(self.path).query).get('token',[''])[0].strip()
+                if not token: return self.send_json({'error':'Kennung fehlt.'},400)
                 loc=db.execute('SELECT id FROM locations WHERE qr_token=? OR nfc_uid=?',(token,token)).fetchone()
                 if not loc: return self.send_json({'error':'Kennung ist keinem Lagerort zugeordnet'},404)
                 lid=loc['id']; full=next(x for x in loc_rows(db) if x['id']==lid)
-                items=db.execute('SELECT i.id,i.name,i.item_type,i.unit,il.quantity FROM item_locations il JOIN items i ON i.id=il.item_id WHERE il.location_id=? AND il.quantity<>0 ORDER BY i.name',(lid,))
+                items=location_contents(db,lid)
                 return self.send_json({'location':full,'items':[dict(x) for x in items]})
         return self.send_json({'error':'Nicht gefunden'},404)
     def do_POST(self):
@@ -338,11 +369,28 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(data,dict): raise ValueError('JSON-Objekt erforderlich.')
                 return self.send_json(apple_preview(DB_PATH,data.get('original'),data.get('output')))
             data=body(self)
+            if not isinstance(data,dict): raise ValueError('JSON-Objekt erforderlich.')
             with connect() as db:
+                if path=='/api/stock/correct':
+                    result=stock_ops.correction(db,data); db.commit()
+                    return self.send_json(result)
+                if path=='/api/stock/undo':
+                    result=stock_ops.undo(db,data.get('operation_id'),data.get('confirmed')); db.commit()
+                    return self.send_json(result)
+                if path in ('/api/items/merge-preview','/api/items/merge'):
+                    if self.client_address[0]!='172.30.32.2': return self.send_json({'error':'Zusammenführung nur über Home Assistant Ingress.'},403)
+                    source,target=int(data['source_id']),int(data['target_id'])
+                    if path.endswith('preview'):
+                        db.execute('BEGIN')
+                        return self.send_json(stock_ops.merge_preview(db,source,target))
+                    result=stock_ops.merge(db,source,target,data.get('approval'),data.get('confirmed')); db.commit()
+                    return self.send_json(result)
                 if path=='/api/items':
                     if not str(data.get('name','')).strip(): raise ValueError('Artikelname fehlt.')
                     cur=db.execute("""INSERT INTO items(name,item_type,manufacturer_id,supplier_id,category_id,model,serial_number,part_number,unit,description,condition,min_stock,photo) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                      (data['name'].strip(),data.get('item_type','Werkzeug'),data.get('manufacturer_id') or None,data.get('supplier_id') or None,data.get('category_id') or None,data.get('model',''),data.get('serial_number',''),data.get('part_number',''),data.get('unit','Stück'),data.get('description',''),data.get('condition','Gut'),max(0,float(data.get('min_stock',0))),data.get('photo','')))
+                      (data['name'].strip(),data.get('item_type','Werkzeug'),data.get('manufacturer_id') or None,data.get('supplier_id') or None,data.get('category_id') or None,data.get('model',''),data.get('serial_number',''),data.get('part_number',''),data.get('unit','Stück'),data.get('description',''),data.get('condition','Gut'),minimum(data.get('min_stock',0)),data.get('photo','')))
+                    db.execute('UPDATE items SET aliases=?,properties=? WHERE id=?',(catalog_search.aliases(data.get('aliases')),json.dumps(catalog_search.properties(data.get('properties')),ensure_ascii=False),cur.lastrowid))
+                    db.commit()
                     return self.send_json({'id':cur.lastrowid},201)
                 if path=='/api/locations':
                     name=str(data.get('name','')).strip(); parent=parse_parent(data.get('parent_id'))
@@ -350,6 +398,7 @@ class Handler(BaseHTTPRequestHandler):
                     validate_parent(db,None,parent,name)
                     token='WDB-LOC-'+uuid.uuid4().hex
                     cur=db.execute('INSERT INTO locations(name,parent_id,description,notes,qr_token,nfc_uid,photo) VALUES(?,?,?,?,?,?,?)',(name,parent,data.get('description',''),data.get('notes',''),token,data.get('nfc_uid','').strip(),data.get('photo','')))
+                    db.commit()
                     return self.send_json({'id':cur.lastrowid,'qr_token':token},201)
                 if path in ('/api/manufacturers','/api/suppliers','/api/categories'):
                     if not str(data.get('name','')).strip(): raise ValueError('Name fehlt.')
@@ -359,25 +408,35 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({'id':cur.lastrowid},201)
                 if path=='/api/stock':
                     iid,lid,delta=int(data['item_id']),int(data['location_id']),float(data['delta'])
-                    if delta==0: raise ValueError('Menge darf nicht 0 sein.')
+                    if not math.isfinite(delta) or delta==0: raise ValueError('Gültige Menge ungleich 0 erforderlich.')
+                    db.execute('BEGIN IMMEDIATE')
                     if not db.execute('SELECT 1 FROM items WHERE id=?',(iid,)).fetchone() or not db.execute('SELECT 1 FROM locations WHERE id=?',(lid,)).fetchone(): raise ValueError('Artikel oder Lagerort nicht gefunden.')
                     old=db.execute('SELECT quantity FROM item_locations WHERE item_id=? AND location_id=?',(iid,lid)).fetchone(); new=(old['quantity'] if old else 0)+delta
-                    if new < -0.000001: raise ValueError('Bestand am gewählten Lagerort reicht nicht aus.')
+                    if not math.isfinite(new) or new < 0: raise ValueError('Bestand am gewählten Lagerort reicht nicht aus oder Menge ungültig.')
                     db.execute('INSERT INTO item_locations(item_id,location_id,quantity) VALUES(?,?,?) ON CONFLICT(item_id,location_id) DO UPDATE SET quantity=excluded.quantity',(iid,lid,max(0,new)))
-                    db.execute('INSERT INTO stock_movements(item_id,location_id,delta,reason) VALUES(?,?,?,?)',(iid,lid,delta,data.get('reason','')))
+                    stock_ops.record(db,stock_ops.operation(db,'Bestandsbuchung'),iid,lid,old['quantity'] if old else 0,new,str(data.get('reason',''))[:300])
+                    db.commit()
                     return self.send_json({'quantity':max(0,new)},201)
                 if path=='/api/stock/transfer':
                     iid=int(data['item_id']); src=int(data['from_location_id']); dst=int(data['to_location_id']); amount=float(data['quantity'])
-                    if src==dst or amount<=0: raise ValueError('Bitte unterschiedliche Lagerorte und eine Menge größer 0 wählen.')
+                    db.execute('BEGIN IMMEDIATE')
+                    if src==dst or not math.isfinite(amount) or amount<=0: raise ValueError('Bitte unterschiedliche Lagerorte und eine Menge größer 0 wählen.')
                     a=db.execute('SELECT quantity FROM item_locations WHERE item_id=? AND location_id=?',(iid,src)).fetchone()
                     if not a or a['quantity']<amount: raise ValueError('Am Ausgangslagerort ist nicht genug Bestand vorhanden.')
                     b=db.execute('SELECT quantity FROM item_locations WHERE item_id=? AND location_id=?',(iid,dst)).fetchone()
+                    if not math.isfinite((b['quantity'] if b else 0)+amount): raise ValueError('Ungültiger Zielbestand.')
                     db.execute('UPDATE item_locations SET quantity=? WHERE item_id=? AND location_id=?',(a['quantity']-amount,iid,src))
                     db.execute('INSERT INTO item_locations(item_id,location_id,quantity) VALUES(?,?,?) ON CONFLICT(item_id,location_id) DO UPDATE SET quantity=excluded.quantity',(iid,dst,(b['quantity'] if b else 0)+amount))
                     reason='Umbuchung: '+str(data.get('reason','')).strip()
-                    db.execute('INSERT INTO stock_movements(item_id,location_id,delta,reason) VALUES(?,?,?,?)',(iid,src,-amount,reason+' → '+str(dst)))
-                    db.execute('INSERT INTO stock_movements(item_id,location_id,delta,reason) VALUES(?,?,?,?)',(iid,dst,amount,reason+' ← '+str(src)))
+                    oid=stock_ops.operation(db,'Umbuchung')
+                    stock_ops.record(db,oid,iid,src,a['quantity'],a['quantity']-amount,reason+' → '+str(dst))
+                    stock_ops.record(db,oid,iid,dst,b['quantity'] if b else 0,(b['quantity'] if b else 0)+amount,reason+' ← '+str(src))
+                    db.commit()
                     return self.send_json({'ok':True},201)
+                if path=='/api/search/voice':
+                    transcript=transcribe_wav(base64.b64decode(data.get('audio',''),validate=True))
+                    if not transcript: raise ValueError('Keine Sprache erkannt.')
+                    return self.send_json({'transcript':transcript})
                 if path=='/api/voice/preview':
                     audio=base64.b64decode(data.get('audio',''),validate=True)
                     transcript=transcribe_wav(audio)
@@ -388,6 +447,8 @@ class Handler(BaseHTTPRequestHandler):
                     entries=data.get('items',[])
                     makers=data.get('manufacturers',[]); locations=data.get('locations',[])
                     if not isinstance(entries,list) or len(entries)>5 or not isinstance(makers,list) or not isinstance(locations,list) or len(makers)>10 or len(locations)>20 or not (entries or makers or locations): raise ValueError('Bitte mindestens eine gültige Sprachaktion prüfen und bestätigen.')
+                    db.execute('BEGIN IMMEDIATE')
+                    oid=stock_ops.operation(db,'Sprachbuchung') if entries else None
                     results=[]
                     created_makers=[]; created_locations=[]; location_ids={}
                     for maker in makers:
@@ -417,7 +478,7 @@ class Handler(BaseHTTPRequestHandler):
                         quantity=float(entry.get('quantity') or 0)
                         direction=entry.get('direction')
                         location_id=int(entry.get('location_id') or 0)
-                        if quantity<=0 or direction not in ('in','out') or not db.execute('SELECT 1 FROM locations WHERE id=?',(location_id,)).fetchone():
+                        if not math.isfinite(quantity) or quantity<=0 or direction not in ('in','out') or not db.execute('SELECT 1 FROM locations WHERE id=?',(location_id,)).fetchone():
                             raise ValueError('Bei jedem Artikel müssen Name, Menge, Zugang/Entnahme und Lagerort angegeben sein.')
                         item_id=int(entry.get('item_id') or 0)
                         if item_id:
@@ -435,10 +496,11 @@ class Handler(BaseHTTPRequestHandler):
                         delta=quantity if direction=='in' else -quantity
                         old=db.execute('SELECT quantity FROM item_locations WHERE item_id=? AND location_id=?',(item_id,location_id)).fetchone()
                         new=(old['quantity'] if old else 0)+delta
-                        if new < -0.000001: raise ValueError('Entnahme für „'+name+'“ überschreitet den Bestand am gewählten Lagerort.')
+                        if not math.isfinite(new) or new < 0: raise ValueError('Entnahme für „'+name+'“ überschreitet den Bestand am gewählten Lagerort.')
                         db.execute('INSERT INTO item_locations(item_id,location_id,quantity) VALUES(?,?,?) ON CONFLICT(item_id,location_id) DO UPDATE SET quantity=excluded.quantity',(item_id,location_id,max(0,new)))
-                        db.execute('INSERT INTO stock_movements(item_id,location_id,delta,reason) VALUES(?,?,?,?)',(item_id,location_id,delta,'Sprachbuchung: '+str(data.get('transcript',''))[:240]))
+                        stock_ops.record(db,oid,item_id,location_id,old['quantity'] if old else 0,new,'Sprachbuchung: '+str(data.get('transcript',''))[:240])
                         results.append({'item_id':item_id,'name':name or db.execute('SELECT name FROM items WHERE id=?',(item_id,)).fetchone()['name'],'quantity':quantity,'direction':direction})
+                    db.commit()
                     return self.send_json({'ok':True,'booked':results,'manufacturers':created_makers,'locations':created_locations},201)
                 if path=='/api/nextcloud/test':
                     dav_request('MKCOL','')
@@ -473,12 +535,16 @@ class Handler(BaseHTTPRequestHandler):
         path=urlparse(self.path).path
         try:
             d=body(self)
+            if not isinstance(d,dict): raise ValueError('JSON-Objekt erforderlich.')
             with connect() as db:
                 m=re.fullmatch(r'/api/items/(\d+)',path)
                 if m:
                     iid=int(m.group(1)); cur=db.execute("""UPDATE items SET name=?,item_type=?,manufacturer_id=?,supplier_id=?,category_id=?,model=?,serial_number=?,part_number=?,unit=?,description=?,condition=?,min_stock=?,photo=? WHERE id=?""",
-                      (d['name'].strip(),d.get('item_type','Werkzeug'),d.get('manufacturer_id') or None,d.get('supplier_id') or None,d.get('category_id') or None,d.get('model',''),d.get('serial_number',''),d.get('part_number',''),d.get('unit','Stück'),d.get('description',''),d.get('condition','Gut'),max(0,float(d.get('min_stock',0))),d.get('photo',''),iid))
+                      (d['name'].strip(),d.get('item_type','Werkzeug'),d.get('manufacturer_id') or None,d.get('supplier_id') or None,d.get('category_id') or None,d.get('model',''),d.get('serial_number',''),d.get('part_number',''),d.get('unit','Stück'),d.get('description',''),d.get('condition','Gut'),minimum(d.get('min_stock',0)),d.get('photo',''),iid))
                     if not cur.rowcount: return self.send_json({'error':'Artikel nicht gefunden'},404)
+                    if 'aliases' in d: db.execute('UPDATE items SET aliases=? WHERE id=?',(catalog_search.aliases(d['aliases']),iid))
+                    if 'properties' in d: db.execute('UPDATE items SET properties=? WHERE id=?',(json.dumps(catalog_search.properties(d['properties']),ensure_ascii=False),iid))
+                    db.commit()
                     return self.send_json({'ok':True})
                 m=re.fullmatch(r'/api/locations/(\d+)',path)
                 if m:
@@ -516,16 +582,19 @@ class Handler(BaseHTTPRequestHandler):
         path=urlparse(self.path).path
         try:
             with connect() as db:
+                db.execute('BEGIN IMMEDIATE')
                 m=re.fullmatch(r'/api/items/(\d+)',path)
                 if m:
                     iid=int(m.group(1))
                     if db.execute('SELECT COALESCE(SUM(quantity),0) FROM item_locations WHERE item_id=?',(iid,)).fetchone()[0]!=0: return self.send_json({'error':'Artikel hat noch Bestand. Bestand zuerst ausbuchen.'},409)
+                    if db.execute('SELECT 1 FROM stock_movements WHERE item_id=?',(iid,)).fetchone(): return self.send_json({'error':'Artikel besitzt Buchungshistorie; Zusammenführung statt Löschen verwenden.'},409)
                     db.execute('DELETE FROM items WHERE id=?',(iid,)); return self.send_json({'ok':True})
                 m=re.fullmatch(r'/api/locations/(\d+)',path)
                 if m:
                     lid=int(m.group(1))
                     if db.execute('SELECT 1 FROM locations WHERE parent_id=?',(lid,)).fetchone(): return self.send_json({'error':'Lagerort hat Unterlagerorte. Erst diese verschieben oder löschen.'},409)
                     if db.execute('SELECT 1 FROM item_locations WHERE location_id=? AND quantity<>0',(lid,)).fetchone(): return self.send_json({'error':'Lagerort enthält noch Bestand.'},409)
+                    if db.execute('SELECT 1 FROM stock_movements WHERE location_id=?',(lid,)).fetchone(): return self.send_json({'error':'Lagerort besitzt Buchungshistorie und kann nicht gelöscht werden.'},409)
                     db.execute('DELETE FROM locations WHERE id=?',(lid,)); return self.send_json({'ok':True})
                 m=re.fullmatch(r'/api/items/(\d+)/documents/(\d+)',path)
                 if m:

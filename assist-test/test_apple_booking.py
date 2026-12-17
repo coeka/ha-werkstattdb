@@ -9,6 +9,7 @@ from urllib.error import HTTPError
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"werkstattdb/app"))
 from apple_preview import FIELDS
+import stock_ops
 from assist_readonly import start_assist
 
 class BookingTest(unittest.TestCase):
@@ -27,6 +28,7 @@ class BookingTest(unittest.TestCase):
             INSERT INTO locations VALUES(1,'Garage',NULL,'g');
             INSERT INTO item_locations VALUES(1,1,3);
             """)
+            stock_ops.init(db)
         self.token="x"*40
         self.server=start_assist(self.path,{"assist_enabled":True,"assist_token":self.token,"apple_preview_enabled":True,"apple_booking_enabled":True},("127.0.0.1",0))
         self.addCleanup(self.server.server_close)
