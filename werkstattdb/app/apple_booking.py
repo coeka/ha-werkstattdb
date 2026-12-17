@@ -1,4 +1,5 @@
 """Opt-in Siri booking. No dialog persistence; only inventory transactions."""
+import stock_ops
 import math
 import sqlite3
 import uuid
@@ -53,6 +54,7 @@ def book(db_path, rows):
         db.execute("PRAGMA foreign_keys=ON")
         with db:
             db.execute("BEGIN IMMEDIATE")
+            oid=stock_ops.operation(db,"Siri-Buchung")
             booked = []
             created_items, created_locations, created_makers = {}, {}, {}
             def maker_id(row):
@@ -141,6 +143,6 @@ def book(db_path, rows):
                 if not math.isfinite(new) or new<0:
                     raise ValueError("Bestand reicht nicht aus oder Menge ungültig.")
                 db.execute("INSERT INTO item_locations(item_id,location_id,quantity) VALUES(?,?,?) ON CONFLICT(item_id,location_id) DO UPDATE SET quantity=excluded.quantity",(iid,lid,new))
-                db.execute("INSERT INTO stock_movements(item_id,location_id,delta,reason) VALUES(?,?,?,?)",(iid,lid,delta,"Siri – ausdrücklich bestätigt"))
+                stock_ops.record(db,oid,iid,lid,old["quantity"] if old else 0,new,"Siri – ausdrücklich bestätigt")
                 booked.append({"item_id":iid,"location_id":lid,"delta":delta,"quantity":new})
         return {"ok":True,"status":"booked","booked":booked,"speech":f"{len(booked)} Bestandsbewegungen erfolgreich gebucht."}

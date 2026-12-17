@@ -1,0 +1,61 @@
+"""Integration smoke test against the actual ingress handler (temporary SQLite)."""
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"werkstattdb/app"))
+
+class HttpInventory(unittest.TestCase):
+    def test_api_round_trip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old=os.environ.get("WERKSTATTDB_DATA")
+            os.environ["WERKSTATTDB_DATA"]=tmp
+            try:
+                import server
+                server.DATA=Path(tmp);server.DB_PATH=Path(tmp)/"test.db"
+                server.STATIC=Path(__file__).resolve().parents[1]/"werkstattdb/app/static"
+                server.init_db();server.init_db() # idempotent migration
+                http=server.ThreadingHTTPServer(("127.0.0.1",0),server.Handler)
+                thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
+                def call(path,data=None,method=None):
+                    req=Request("http://127.0.0.1:"+str(http.server_port)+"/"+path,
+                                json.dumps(data).encode() if data is not None else None,
+                                {"Content-Type":"application/json"},method=method)
+                    try:
+                        with urlopen(req,timeout=10) as res:return res.status,json.load(res)
+                    except HTTPError as e:return e.code,json.load(e)
+                try:
+                    code,c=call("api/locations",{"name":"Schrank 5","nfc_uid":"tag5"});self.assertEqual(code,201)
+                    code,k=call("api/locations",{"name":"Kiste 3","parent_id":c["id"]});self.assertEqual(code,201)
+                    code,item=call("api/items",{"name":"Schrauben M8 x 30","min_stock":30,"properties":{"Oberfläche":"verzinkt"},"aliases":"Schraube","item_type":"Verbrauchsmaterial"});self.assertEqual(code,201)
+                    iid,lid=item["id"],k["id"]
+                    self.assertEqual(call("api/stock",{"item_id":iid,"location_id":lid,"delta":12})[0],201)
+                    self.assertEqual(call("api/locations/"+str(c["id"]))[1]["items"][0]["quantity"],12)
+                    self.assertEqual(call("api/locations/resolve?token=tag5")[1]["items"][0]["full_path"],"Schrank 5 › Kiste 3")
+                    self.assertEqual(call("api/search?q=M8")[1][0]["stock"],12)
+                    self.assertEqual(call("api/stock/shopping")[1][0]["reorder"],18)
+                    code,r=call("api/stock/correct",{"item_id":iid,"location_id":lid,"quantity":10,"expected":12,"confirmed":True});self.assertEqual(code,200)
+                    self.assertEqual(call("api/stock/undo-preview?id="+r["operation_id"])[1][0]["before"],12)
+                    self.assertEqual(call("api/stock/undo",{"operation_id":r["operation_id"],"confirmed":True})[0],200)
+                    self.assertEqual(call("api/items/"+str(iid))[1]["locations"][0]["quantity"],12)
+                    self.assertEqual(call("api/stock/undo",{"operation_id":r["operation_id"],"confirmed":True})[0],400)
+                    self.assertEqual(call("api/stock/transfer",{"item_id":iid,"from_location_id":lid,"to_location_id":c["id"],"quantity":2})[0],201)
+                    op=call("api/stock")[1][0]["operation_id"]
+                    self.assertEqual(len(call("api/stock/undo-preview?id="+op)[1]),2)
+                    self.assertEqual(call("api/stock/undo",{"operation_id":op,"confirmed":True})[0],200)
+                    self.assertEqual(call("api/items/merge-preview",{"source_id":iid,"target_id":iid+1})[0],403)
+                    with urlopen("http://127.0.0.1:"+str(http.server_port)+"/management.js") as r:
+                        self.assertIn(b"refreshManagement",r.read())
+                finally:
+                    http.shutdown();http.server_close();thread.join()
+            finally:
+                if old is None: os.environ.pop("WERKSTATTDB_DATA",None)
+                else: os.environ["WERKSTATTDB_DATA"]=old
+
+if __name__=="__main__":unittest.main()

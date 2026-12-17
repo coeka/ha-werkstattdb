@@ -8,12 +8,14 @@ import sqlite3
 import uuid
 from contextlib import closing
 from apple_preview import norm
+import stock_ops
+import catalog_search
 
 MAX_ARTICLES=250
 MAX_LOCATIONS=250
 MAX_BYTES=1_000_000
 KEY=secrets.token_bytes(32)
-FIELDS={"name","hersteller","modell","artikelnummer","seriennummer","beschreibung","einheit","menge","lagerort","typ"}
+FIELDS={"name","hersteller","modell","artikelnummer","seriennummer","beschreibung","einheit","menge","lagerort","typ","synonyme","eigenschaften"}
 REQUIRED={"name","einheit","menge","lagerort"}
 
 def canonical(value):
@@ -23,6 +25,8 @@ def digest(value):
     return hashlib.sha256(canonical(value)).hexdigest()
 
 def init(db):
+    stock_ops.init(db)
+    catalog_search.init(db)
     db.execute("""CREATE TABLE IF NOT EXISTS inventory_imports(
         import_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE,
         article_count INTEGER NOT NULL, movement_count INTEGER NOT NULL,
@@ -58,7 +62,12 @@ def normalize(data):
         q=a["menge"]
         if type(q) not in (int,float) or not 0<=q<=1e9 or not math.isfinite(q):
             raise ValueError(f"Artikel {i}: Menge muss eine bekannte Zahl zwischen 0 und 1 Milliarde sein.")
-        row={k:text_field(a.get(k),f"Artikel {i} / {k}",k in ("name","einheit")) for k in FIELDS-{"menge","lagerort"}}
+        row={k:text_field(a.get(k),f"Artikel {i} / {k}",k in ("name","einheit")) for k in FIELDS-{"menge","lagerort","synonyme","eigenschaften"}}
+        # Preserve fingerprints of v1 files that do not contain the new optional fields.
+        alt=catalog_search.aliases(a.get("synonyme"))
+        props=catalog_search.properties(a.get("eigenschaften"))
+        if alt: row["synonyme"]=alt
+        if props: row["eigenschaften"]=props
         row["menge"]=float(q)
         row["lagerort"]=path_field(a["lagerort"],f"Artikel {i}")
         if row["typ"] and row["typ"] not in ("Werkzeug","Elektrowerkzeug","Verbrauchsmaterial","Material","Maschine","Sonstiges"):
@@ -78,7 +87,7 @@ def plan(db,data):
     db.row_factory=sqlite3.Row
     locations=[dict(r) for r in db.execute("SELECT id,name,parent_id FROM locations ORDER BY id")]
     makers=[dict(r) for r in db.execute("SELECT id,name FROM manufacturers ORDER BY id")]
-    items=[dict(r) for r in db.execute("SELECT id,name,manufacturer_id,model,part_number,serial_number,unit,item_type,description FROM items ORDER BY id")]
+    items=[dict(r) for r in db.execute("SELECT id,name,manufacturer_id,model,part_number,serial_number,unit,item_type,description,aliases,properties FROM items ORDER BY id")]
     new_locations=[]; new_makers=[]; new_items=[]; rows=[]; warnings=[]; seen=set()
     def resolve_path(parts):
         parent=None
@@ -109,15 +118,17 @@ def plan(db,data):
         if len(matches)>1: raise ValueError(f"Artikel {i}: mehrere Treffer für {a['name']}. Hersteller/Modell/Artikelnummer/Seriennummer präzisieren.")
         if matches:
             item=matches[0]
+            if type(item["id"]) is str and ((a.get("synonyme") and a["synonyme"]!=item["aliases"]) or (a.get("eigenschaften") and a["eigenschaften"]!=json.loads(item["properties"]))):
+                raise ValueError(f"Artikel {i}: widersprüchliche Eigenschaften bei Neuanlage.")
             if norm(item["unit"])!=norm(a["einheit"]): raise ValueError(f"Artikel {i}: Einheit stimmt nicht mit vorhandenem Artikel überein ({item['unit']}).")
-            if type(item["id"]) is int and any(a[k] and a[k]!=item[col] for k,col in (("beschreibung","description"),("typ","item_type"))):
+            if type(item["id"]) is int and (any(a[k] and a[k]!=item[col] for k,col in (("beschreibung","description"),("typ","item_type"))) or (a.get("synonyme") and a["synonyme"]!=item["aliases"]) or (a.get("eigenschaften") and a["eigenschaften"]!=json.loads(item["properties"]))):
                 warnings.append(f"Artikel {i}: vorhandene Stammdaten bleiben unverändert.")
         else:
             if a["seriennummer"] and any(norm(r["serial_number"] or "")==norm(a["seriennummer"]) and r["manufacturer_id"]==mid for r in items):
                 raise ValueError(f"Artikel {i}: Seriennummer existiert bereits unter anderem Artikelnamen.")
             if any(norm(r["name"])==norm(a["name"]) for r in items):
                 warnings.append(f"Artikel {i}: ähnlicher Artikel vorhanden, separate Neuanlage prüfen.")
-            item={"id":"I"+str(len(new_items)+1),"name":a["name"],"manufacturer_id":mid,"model":a["modell"],"part_number":a["artikelnummer"],"serial_number":a["seriennummer"],"unit":a["einheit"],"item_type":a["typ"] or "Werkzeug","description":a["beschreibung"]}
+            item={"id":"I"+str(len(new_items)+1),"name":a["name"],"manufacturer_id":mid,"model":a["modell"],"part_number":a["artikelnummer"],"serial_number":a["seriennummer"],"unit":a["einheit"],"item_type":a["typ"] or "Werkzeug","description":a["beschreibung"],"aliases":a.get("synonyme",""),"properties":json.dumps(a.get("eigenschaften",{}),ensure_ascii=False,sort_keys=True)}
             items.append(item);new_items.append(item)
         key=(item["id"],lid)
         if key in seen: raise ValueError(f"Artikel {i}: gleicher Artikel am selben Lagerort doppelt enthalten; Mengen zusammenfassen.")
@@ -157,14 +168,15 @@ def commit(db,data,approval,confirmed,confirm_new,confirm_existing):
         for l in p["new_locations"]:
             ids[l["id"]]=db.execute("INSERT INTO locations(name,parent_id,qr_token) VALUES(?,?,?)",(l["name"],real(l["parent_id"]),"WDB-LOC-"+uuid.uuid4().hex)).lastrowid
         for a in p["new_items"]:
-            ids[a["id"]]=db.execute("INSERT INTO items(name,manufacturer_id,model,part_number,serial_number,unit,item_type,description) VALUES(?,?,?,?,?,?,?,?)",(a["name"],real(a["manufacturer_id"]),a["model"],a["part_number"],a["serial_number"],a["unit"],a["item_type"],a["description"])).lastrowid
+            ids[a["id"]]=db.execute("INSERT INTO items(name,manufacturer_id,model,part_number,serial_number,unit,item_type,description,aliases,properties) VALUES(?,?,?,?,?,?,?,?,?,?)",(a["name"],real(a["manufacturer_id"]),a["model"],a["part_number"],a["serial_number"],a["unit"],a["item_type"],a["description"],a["aliases"],a["properties"])).lastrowid
         movements=0
+        oid=stock_ops.operation(db,"Batch-Erstinventur") if any(r["delta"]!=0 for r in p["rows"]) else None
         for r in p["rows"]:
             iid,lid=real(r["item_id"]),real(r["location_id"])
             if r["delta"]!=0 or not r["existing_stock"]:
                 db.execute("INSERT INTO item_locations(item_id,location_id,quantity) VALUES(?,?,?) ON CONFLICT(item_id,location_id) DO UPDATE SET quantity=excluded.quantity",(iid,lid,r["after"]))
             if r["delta"]!=0:
-                db.execute("INSERT INTO stock_movements(item_id,location_id,delta,reason) VALUES(?,?,?,?)",(iid,lid,r["delta"],"Batch-Erstinventur "+p["import_id"]))
+                stock_ops.record(db,oid,iid,lid,r["before"],r["after"],"Batch-Erstinventur "+p["import_id"])
                 movements+=1
         db.execute("INSERT INTO inventory_imports(import_id,fingerprint,article_count,movement_count) VALUES(?,?,?,?)",(p["import_id"],p["fingerprint"],len(p["rows"]),movements))
     return {"status":"imported","articles":len(p["rows"]),"movements":movements,"new_locations":len(p["new_locations"]),"new_items":len(p["new_items"]),"new_makers":len(p["new_makers"])}

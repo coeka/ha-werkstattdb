@@ -1,5 +1,18 @@
 # Änderungsprotokoll
 
+## 0.4.8
+- Mindestbestandsbasierte Nachbestellliste mit Textdatei-Export.
+- Gezählten Bestand je Lagerort mit Konfliktprüfung korrigieren.
+- Buchungshistorie mit Vorher-/Nachher-Werten und gruppierten Stornos (manuell, Siri, Umbuchung, lokale Stimme, Batch).
+- Dubletten anhand Name, Alias oder Artikelnummer vorschlagen und ausdrücklich zusammenführen; Ziel-ID, Bestände, Dokumente und Historie bleiben erhalten.
+- Vorhandene Buchungen ohne sichere Vorher-Werte bleiben lesbar, aber nicht stornierbar.
+
+## 0.4.7
+- Lokale fehlertolerante Artikelsuche mit Synonymen, Alias, technischen Eigenschaften und Längenfiltern.
+- Suchergebnisse und Assist-Antworten zeigen vollständige Lagerortpfade. QR/NFC-Lagerortansicht umfasst auch Unterlagerorte.
+- Technische Eigenschaften und alternative Namen im Artikeleditor und optionalen Batch-Import.
+- PWA-Mikrofon-Suche über vorhandene lokale Whisper-Engine; iPhone-Tastaturdiktat als Alternative.
+
 ## 0.3.3
 - Spracheingabe kann neue Hersteller erkennen, zur Prüfung anzeigen und erst nach Bestätigung anlegen.
 - Spracheingabe kann hierarchische Lagerorte in einer Aufnahme anlegen, z. B. „Werkstatt, Schrank 2, Fach 4“.

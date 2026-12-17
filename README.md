@@ -37,3 +37,7 @@ Aktuelle App-Version: **0.3.2**. Updates erfolgen über den Home-Assistant-Super
 ## Datenhaltung und Sicherheit
 
 Die SQLite-Datenbank und Fotos liegen im persistenten App-Konfigurationsordner. Dokumente werden optional zu Nextcloud übertragen. Das Nextcloud-App-Passwort wird lokal in der Datenbank gespeichert. Keine echten Bestandsdaten verwenden, bevor HAOS-Installation, Datenbankmigration, Ingress und Nextcloud-Verbindung praktisch getestet wurden. Vor Updates ein Home-Assistant-Backup erstellen.
+
+## Neu bis 0.4.8
+
+[Artikelsuche, Bestandsmanagement und Dubletten](docs/SEARCH-STOCK.md) · [Batch-Erstinventur](docs/BATCH-IMPORT.md)
