@@ -50,6 +50,15 @@ class HttpInventory(unittest.TestCase):
                     self.assertEqual(len(call("api/stock/undo-preview?id="+op)[1]),2)
                     self.assertEqual(call("api/stock/undo",{"operation_id":op,"confirmed":True})[0],200)
                     self.assertEqual(call("api/items/merge-preview",{"source_id":iid,"target_id":iid+1})[0],403)
+                    self.assertEqual(call("api/projects/create",{"name":"Test","confirmed":True})[0],200)
+                    self.assertEqual(call("api/projects/material",{"project_id":1,"item_id":iid,"required":5,"unit_cost":2,"confirmed":True})[0],200)
+                    self.assertEqual(call("api/projects/reserve",{"material_id":1,"location_id":lid,"quantity":5,"confirmed":True})[0],200)
+                    self.assertEqual(call("api/stock",{"item_id":iid,"location_id":lid,"delta":-8})[0],400)
+                    self.assertEqual(call("api/projects/consume",{"material_id":1,"location_id":lid,"quantity":2,"confirmed":True})[0],200)
+                    self.assertEqual(call("api/projects")[1][0]["materials"][0]["used"],2)
+                    self.assertEqual(call("api/ha/status")[1]["projects_open"],1)
+                    self.assertEqual(call("api/photo/visual",{"output":{"name":"Schraube"}})[0],403)
+                    self.assertEqual(call("api/tools")[0],200)
                     with urlopen("http://127.0.0.1:"+str(http.server_port)+"/management.js") as r:
                         self.assertIn(b"refreshManagement",r.read())
                 finally:

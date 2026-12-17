@@ -7,7 +7,7 @@ RUN git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git /tmp/whisper
     && cmake --build /tmp/whisper.cpp/build --config Release -j1
 
 FROM ${BUILD_FROM}
-RUN apk add --no-cache python3 py3-pip libstdc++
+RUN apk add --no-cache python3 py3-pip libstdc++ tesseract-ocr tesseract-ocr-data-deu tesseract-ocr-data-eng
 
 WORKDIR /app
 COPY requirements.txt /app/requirements.txt
