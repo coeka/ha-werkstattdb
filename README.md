@@ -2,7 +2,7 @@
 
 Home-Assistant-App zur Verwaltung von Werkzeugen, Materialien, Lagerorten und Werkstattbestand.
 
-> **Entwicklungsstand: umfangreicher Prototyp 0.3.3.** Noch nicht auf einer realen HAOS-Installation und auf allen Zielarchitekturen validiert. Vor dem produktiven Einsatz unbedingt mit Testdaten prüfen.
+> **Entwicklungsstand: Version 1.0.0.** Noch nicht auf einer realen HAOS-Installation und auf allen Zielarchitekturen validiert. Vor dem produktiven Einsatz unbedingt mit Testdaten prüfen.
 
 ## Funktionen
 
@@ -25,11 +25,11 @@ Installations-, Funktions- und Updateanleitung: [werkstattdb/DOCS.md](werkstattd
 
 ## Version
 
-Aktuelle App-Version: **0.3.2**. Updates erfolgen über den Home-Assistant-Supervisor.
+Aktuelle App-Version: **1.0.0**. Updates erfolgen über den Home-Assistant-Supervisor.
 
 ## Noch nicht enthalten
 
-- Automatisierte Datenbank-Backups, Wiederherstellung und CSV-/Excel-Export
+- CSV-/Excel-Export (vollständiger strukturierter JSON-Export vorhanden)
 - Native iOS-App und direktes Web-NFC-Schreiben/Lesen in Safari
 - UHF-RFID-Hardwareintegration
 - Home Assistant Assist-Intent-Integration
@@ -38,8 +38,10 @@ Aktuelle App-Version: **0.3.2**. Updates erfolgen über den Home-Assistant-Super
 
 Die SQLite-Datenbank und Fotos liegen im persistenten App-Konfigurationsordner. Dokumente werden optional zu Nextcloud übertragen. Das Nextcloud-App-Passwort wird lokal in der Datenbank gespeichert. Keine echten Bestandsdaten verwenden, bevor HAOS-Installation, Datenbankmigration, Ingress und Nextcloud-Verbindung praktisch getestet wurden. Vor Updates ein Home-Assistant-Backup erstellen.
 
-## Neu bis 0.4.8
+## Weitere Funktionen bis 1.0.0
 
 [Artikelsuche, Bestandsmanagement und Dubletten](docs/SEARCH-STOCK.md) · [Batch-Erstinventur](docs/BATCH-IMPORT.md)
 
 [Werkzeuge, HA-Sensoren, Fotoanalyse und Projekte](docs/WORKSHOP-PROJECTS.md)
+
+[Lagerplanung, Einkauf, Sicherungen und Werkstattstatistik](docs/WAREHOUSE-PURCHASE.md)

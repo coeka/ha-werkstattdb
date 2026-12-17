@@ -134,10 +134,10 @@ def merge_plan(db,source,target):
     rows={r["id"]:r for r in catalog(db) if r["id"] in (source,target)}
     if len(rows)!=2: raise ValueError("Artikel nicht gefunden.")
     a,b=rows[source],rows[target]
-    for table in ("loans","maintenance","project_materials","item_links"):
+    for table in ("loans","maintenance","project_materials","item_links","supplier_offers","price_history","purchase_lines","variants","remnants"):
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone():
-            sql="SELECT 1 FROM "+table+" WHERE item_id=?"+(" OR related_id=?" if table=="item_links" else "")
-            if db.execute(sql,(source,source) if table=="item_links" else (source,)).fetchone(): raise ValueError("Quellartikel hat Werkzeug-/Projektverknüpfungen. Ziel auswählen oder Verknüpfung zuerst klären.")
+            sql="SELECT 1 FROM "+table+" WHERE item_id=?"+(" OR related_id=?" if table=="item_links" else " OR source_id=?" if table=="remnants" else "")
+            if db.execute(sql,(source,source) if table in ("item_links","remnants") else (source,)).fetchone(): raise ValueError("Quellartikel hat Werkzeug-/Projektverknüpfungen. Ziel auswählen oder Verknüpfung zuerst klären.")
     if norm(a["unit"])!=norm(b["unit"]) or a["item_type"]!=b["item_type"]: raise ValueError("Einheit und Artikeltyp müssen übereinstimmen.")
     for k in ("manufacturer_id","model","part_number","serial_number"):
         if a.get(k) and b.get(k) and norm(a[k])!=norm(b[k]): raise ValueError("Abweichende Identifikationsdaten: "+k+". Erst fachlich klären.")
