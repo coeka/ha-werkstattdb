@@ -1,5 +1,13 @@
 # Änderungsprotokoll
 
+## 1.0.0
+- Lagerplanung: Vorschläge aus vorhandenen ähnlichen Artikeln, Platzbelegung nach Artikelpositionen, Variantenfamilien, Reststücke, Sammelumbuchung, Lagerortinventur und QR-Auswahl zum Drucken.
+- Einkauf: Lieferantenangebote, Packungsgrößen, Preisverlauf, Einkaufsbedarf nach Lieferant, Bestellungen, Teilwareneingänge, Belegdateien, Belegtext/OCR zur Zuordnung.
+- Automatische tägliche und manuelle SQLite-Sicherungen, Integritätsprüfung, geprüfte Wiederherstellung nach Neustart und strukturierter JSON-Export.
+- Mobil optimierte Navigation, bedarfsgerechte QR-Erzeugung, Cache für statische Dateien und zusätzliche Tests.
+- Vorgezogene Werkstattstatistik: geschätzter Bestandswert, Entnahmen je Einheit, Einkaufskosten, häufig bewegte und länger nicht bewegte Artikel, Ausleihen.
+- Alle Daten bleiben lokal; Ausnahmen sind bereits konfigurierte optionale Integrationen. LED-Beleuchtung, neue Assist-Funktionen, QR-/NFC-Automatisierung und Versionen 1.1–1.5 bleiben zurückgestellt.
+
 ## 0.7.0
 - Projekte, Materialbedarf, verbindliche Reservierungen, Verbrauch, fehlende Materialien, Einkaufslisten sowie Plan-/Istkosten.
 

@@ -59,6 +59,26 @@ class HttpInventory(unittest.TestCase):
                     self.assertEqual(call("api/ha/status")[1]["projects_open"],1)
                     self.assertEqual(call("api/photo/visual",{"output":{"name":"Schraube"}})[0],403)
                     self.assertEqual(call("api/tools")[0],200)
+                    self.assertEqual(call("api/admin/backups")[0],403)
+                    self.assertEqual(call("api/admin/snapshot",{"confirmed":True})[0],403)
+                    self.assertEqual(call("api/warehouse")[0],200)
+                    change={"kind":"transfer","location_id":lid,"target_id":c["id"],"rows":[{"item_id":iid,"quantity":2}]}
+                    code,preview=call("api/warehouse/preview",change);self.assertEqual(code,200)
+                    self.assertEqual(call("api/warehouse/commit",dict(change,confirmed=True,approval=preview["approval"]))[0],200)
+                    self.assertEqual(call("api/warehouse/commit",dict(change,confirmed=True,approval=preview["approval"]))[0],400)
+                    code,supplier=call("api/suppliers",{"name":"Testlieferant"});self.assertEqual(code,201)
+                    self.assertEqual(call("api/purchasing/offer",{"confirmed":True,"item_id":iid,"supplier_id":supplier["id"],"pack_qty":10,"pack_price":20})[0],200)
+                    offer=call("api/purchasing")[1]["offers"][0]["id"]
+                    code,order=call("api/purchasing/order",{"confirmed":True,"supplier_id":supplier["id"],"reference":"TEST-123"});self.assertEqual(code,200)
+                    self.assertEqual(call("api/purchasing/line",{"confirmed":True,"order_id":order["id"],"offer_id":offer,"packages":2})[0],200)
+                    self.assertEqual(call("api/purchasing/status",{"confirmed":True,"order_id":order["id"],"status":"Bestellt"})[0],200)
+                    line=call("api/purchasing")[1]["orders"][0]["lines"][0]["id"]
+                    self.assertTrue(call("api/purchasing/receipt-preview",{"text":"TEST-123"})[1]["lines"])
+                    receipt={"confirmed":True,"line_id":line,"location_id":lid,"quantity":5,"expected_received":0}
+                    self.assertEqual(call("api/purchasing/receive",receipt)[0],200)
+                    self.assertEqual(call("api/purchasing/receive",receipt)[0],400)
+                    self.assertEqual(call("api/statistics?days=90")[1]["purchase_cost"],10)
+
                     with urlopen("http://127.0.0.1:"+str(http.server_port)+"/management.js") as r:
                         self.assertIn(b"refreshManagement",r.read())
                 finally:

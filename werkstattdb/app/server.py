@@ -16,6 +16,9 @@ import stock_ops
 import workshop
 import ha_status
 import photo_review
+import inventory_plus
+import backup_ops
+import shutil
 import math, os
 from contextlib import closing
 from qrcode.image.svg import SvgPathImage
@@ -23,6 +26,7 @@ from qrcode.image.svg import SvgPathImage
 DATA=Path(os.environ.get('WERKSTATTDB_DATA','/config')); DATA.mkdir(parents=True,exist_ok=True)
 DB_PATH=DATA/'werkstattdb.db'; STATIC=Path('/app/static'); UPLOADS=DATA/'uploads'
 UPLOADS.mkdir(exist_ok=True)
+PURCHASE_DOCS=DATA/'purchase-documents'; PURCHASE_DOCS.mkdir(mode=0o700,exist_ok=True)
 VISUAL_REVIEW=None
 
 def connect():
@@ -47,6 +51,7 @@ def init_db():
         """)
         batch_import.init(db)
         workshop.init(db)
+        inventory_plus.init(db)
         migrations={
           'locations':{'qr_token':"TEXT",'nfc_uid':"TEXT DEFAULT ''",'photo':"TEXT DEFAULT ''"},
           'items':{'supplier_id':"INTEGER REFERENCES suppliers(id) ON DELETE SET NULL",'category_id':"INTEGER REFERENCES categories(id) ON DELETE SET NULL",'photo':"TEXT DEFAULT ''"}
@@ -250,6 +255,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status); self.send_header('Content-Type','application/json; charset=utf-8'); self.send_header('Cache-Control','no-store'); self.send_header('Content-Length',str(len(raw))); self.end_headers(); self.wfile.write(raw)
     def send_bytes(self,raw,typ,status=200):
         self.send_response(status); self.send_header('Content-Type',typ); self.send_header('Cache-Control','no-store'); self.send_header('Content-Length',str(len(raw))); self.end_headers(); self.wfile.write(raw)
+    def download_file(self,file,name):
+        self.send_response(200);self.send_header('Content-Type','application/octet-stream');self.send_header('Content-Disposition','attachment; filename="'+name+'"');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(file.stat().st_size));self.end_headers()
+        with open(file,'rb') as f: shutil.copyfileobj(f,self.wfile,1024*1024)
     def do_GET(self):
         path=urlparse(self.path).path
         static={'/styles.css':('styles.css','text/css; charset=utf-8'),'/app.js':('app.js','application/javascript; charset=utf-8'),'/sw.js':('sw.js','application/javascript; charset=utf-8'),'/html5-qrcode.min.js':('html5-qrcode.min.js','application/javascript; charset=utf-8')}
@@ -273,6 +281,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(VISUAL_REVIEW.inbox())
         if path=='/batch-import.js':
             return self.send_bytes((STATIC/'batch-import.js').read_bytes(),'application/javascript; charset=utf-8')
+        if path=='/inventory-plus.js': return self.send_bytes((STATIC/'inventory-plus.js').read_bytes(),'application/javascript; charset=utf-8')
         if path=='/workshop.js': return self.send_bytes((STATIC/'workshop.js').read_bytes(),'application/javascript; charset=utf-8')
         if path=='/management.js':
             return self.send_bytes((STATIC/'management.js').read_bytes(),'application/javascript; charset=utf-8')
@@ -280,6 +289,20 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_bytes((STATIC/'visual-review.js').read_bytes(),'application/javascript; charset=utf-8')
         if path=='/api/apple/instructions':
             return self.send_json(apple_instructions())
+        if path.startswith('/api/admin/'):
+            if self.client_address[0]!='172.30.32.2':return self.send_json({'error':'Sicherungen nur über Home Assistant Ingress.'},403)
+            try:
+                if path=='/api/admin/backups':return self.send_json({'files':backup_ops.files(DATA),'pending':(DATA/'restore.pending.sqlite').exists()})
+                if path=='/api/admin/check': return self.send_json(backup_ops.check(DB_PATH))
+                if path=='/api/admin/export':
+                    with closing(connect()) as db:
+                        db.execute('BEGIN')
+                        raw=json.dumps(backup_ops.export_data(db),ensure_ascii=False,allow_nan=False).encode()
+                        return self.send_bytes(raw,'application/json; charset=utf-8')
+                if path=='/api/admin/download':
+                    name=parse_qs(urlparse(self.path).query).get('name',[''])[0]
+                    return self.download_file(backup_ops.locate(DATA,name),name)
+            except (ValueError,OSError,sqlite3.Error) as e:return self.send_json({'error':str(e)},400)
         if path=='/api/health': return self.send_json({'ok':True})
         if re.fullmatch(r'/api/documents/(\d+)',path):
             with connect() as db: doc=db.execute('SELECT webdav_path,content_type,name FROM item_documents WHERE id=?',(int(path.rsplit('/',1)[1]),)).fetchone()
@@ -294,6 +317,24 @@ class Handler(BaseHTTPRequestHandler):
                 try: return self.send_json(catalog_search.search(db,parse_qs(urlparse(self.path).query).get('q',[''])[0]))
                 except ValueError as e: return self.send_json({'error':str(e)},400)
             if path=='/api/ha/status': return self.send_json(ha_status.summary(db))
+            if path=='/api/warehouse':return self.send_json(inventory_plus.warehouse_view(db))
+            if path in ('/api/warehouse/suggestions','/api/warehouse/count'):
+                try:
+                    query=parse_qs(urlparse(self.path).query)
+                    if path.endswith('suggestions'):return self.send_json(inventory_plus.suggestions(db,int(query.get('item_id',['0'])[0])))
+                    return self.send_json(inventory_plus.inventory_rows(db,int(query.get('location_id',['0'])[0])))
+                except (ValueError,TypeError) as e:return self.send_json({'error':str(e)},400)
+            if path=='/api/purchasing':return self.send_json(inventory_plus.purchasing(db))
+            if path=='/api/statistics':
+                try:return self.send_json(inventory_plus.statistics(db,int(parse_qs(urlparse(self.path).query).get('days',['90'])[0])))
+                except ValueError as e:return self.send_json({'error':str(e)},400)
+            if re.fullmatch(r'/api/purchasing/document/\d+',path):
+                if self.client_address[0]!='172.30.32.2':return self.send_json({'error':'Dokumente nur über Home Assistant Ingress.'},403)
+                doc=db.execute('SELECT stored_name FROM purchase_documents WHERE id=?',(int(path.rsplit('/',1)[1]),)).fetchone()
+                if not doc or not re.fullmatch(r'[a-f0-9]{32}\.(pdf|jpg|png)',doc['stored_name']):return self.send_json({'error':'Beleg fehlt.'},404)
+                file=PURCHASE_DOCS/doc['stored_name']
+                if not file.is_file():return self.send_json({'error':'Beleg fehlt.'},404)
+                return self.download_file(file,doc['stored_name'])
             if path=='/api/tools': return self.send_json(workshop.tool_list(db))
             if path=='/api/projects': return self.send_json(workshop.project_list(db))
             if path=='/api/items':
@@ -348,6 +389,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path=urlparse(self.path).path
         try:
+            if path.startswith('/api/admin/'):
+                if self.client_address[0]!='172.30.32.2':return self.send_json({'error':'Sicherungen nur über Home Assistant Ingress.'},403)
+                try:
+                    if path=='/api/admin/upload':return self.send_json(backup_ops.accept_upload(DB_PATH,DATA,self.rfile,int(self.headers.get('Content-Length','0'))))
+                    d=body(self)
+                    if not isinstance(d,dict) or d.get('confirmed') is not True:raise ValueError('Aktion bestätigen.')
+                    if path=='/api/admin/snapshot':return self.send_json({'name':backup_ops.snapshot(DB_PATH,DATA).name})
+                    if path=='/api/admin/restore':return self.send_json(backup_ops.stage(DB_PATH,DATA,d['name']))
+                    if path=='/api/admin/cancel':backup_ops.cancel(DATA);return self.send_json({'ok':True})
+                    return self.send_json({'error':'Nicht gefunden'},404)
+                except (ValueError,OSError,sqlite3.Error,KeyError) as e:return self.send_json({'error':str(e)},400)
             if path in ('/api/import/preview','/api/import/commit'):
                 if self.client_address[0]!='172.30.32.2': return self.send_json({'error':'Import nur über Home Assistant Ingress.'},403)
                 n=int(self.headers.get('Content-Length','0'))
@@ -379,6 +431,36 @@ class Handler(BaseHTTPRequestHandler):
             data=body(self)
             if not isinstance(data,dict): raise ValueError('JSON-Objekt erforderlich.')
             with connect() as db:
+                if path.startswith('/api/warehouse/'):
+                    action=path.rsplit('/',1)[1]
+                    if action in ('preview','commit'):
+                        if action=='preview':db.execute('BEGIN')
+                        result=inventory_plus.batch(db,data,action=='commit')
+                    else:result=inventory_plus.warehouse_action(db,action,data)
+                    db.commit();return self.send_json(result)
+                if path.startswith('/api/purchasing/'):
+                    action=path.rsplit('/',1)[1]
+                    if action=='receipt-preview':
+                        if data.get('image') and self.client_address[0]!='172.30.32.2':return self.send_json({'error':'Fotoanalyse nur über Home Assistant Ingress.'},403)
+                        text=photo_review.ocr(data['image']) if data.get('image') else data.get('text','')
+                        return self.send_json({'text':text,'lines':inventory_plus.receipt_suggestions(db,text)})
+                    if action=='document':
+                        if self.client_address[0]!='172.30.32.2':return self.send_json({'error':'Belege nur über Home Assistant Ingress.'},403)
+                        if data.get('confirmed') is not True:raise ValueError('Upload bestätigen.')
+                        raw=base64.b64decode(data['data'],validate=True)
+                        if not 0<len(raw)<=8_000_000:raise ValueError('Beleg maximal 8 MB.')
+                        if raw.startswith(b'%PDF-'):ext='pdf'
+                        elif raw.startswith(b'\xff\xd8\xff'):ext='jpg'
+                        elif raw.startswith(b'\x89PNG\r\n\x1a\n'):ext='png'
+                        else:raise ValueError('Nur PDF, JPEG oder PNG.')
+                        name=uuid.uuid4().hex+'.'+ext;file=PURCHASE_DOCS/name
+                        try:
+                            file.write_bytes(raw)
+                            db.execute('INSERT INTO purchase_documents(order_id,name,stored_name) VALUES(?,?,?)',(int(data['order_id']),workshop.txt(data['name'],'Belegname',200),name))
+                            db.commit()
+                        except BaseException:file.unlink(missing_ok=True);raise
+                        return self.send_json({'ok':True})
+                    result=inventory_plus.buy_action(db,action,data);db.commit();return self.send_json(result)
                 if path=='/api/photo/local-vision':
                     if self.client_address[0]!='172.30.32.2': return self.send_json({'error':'Bildanalyse nur über Home Assistant Ingress.'},403)
                     try: options=json.loads(Path('/data/options.json').read_text())
@@ -565,7 +647,7 @@ class Handler(BaseHTTPRequestHandler):
                 if m:
                     iid=int(m.group(1)); db.execute('BEGIN IMMEDIATE')
                     old=db.execute('SELECT unit FROM items WHERE id=?',(iid,)).fetchone()
-                    if old and old['unit']!=d.get('unit','Stück') and (db.execute('SELECT 1 FROM loans WHERE item_id=? AND returned_at IS NULL',(iid,)).fetchone() or db.execute('SELECT 1 FROM project_materials WHERE item_id=?',(iid,)).fetchone()): raise ValueError('Einheit wird durch Ausleihe oder Projekt verwendet.')
+                    if old and old['unit']!=d.get('unit','Stück') and (db.execute('SELECT 1 FROM loans WHERE item_id=? AND returned_at IS NULL',(iid,)).fetchone() or db.execute('SELECT 1 FROM project_materials WHERE item_id=?',(iid,)).fetchone() or db.execute('SELECT 1 FROM purchase_lines WHERE item_id=?',(iid,)).fetchone() or db.execute('SELECT 1 FROM supplier_offers WHERE item_id=?',(iid,)).fetchone()): raise ValueError('Einheit wird durch Ausleihe oder Projekt verwendet.')
                     cur=db.execute("""UPDATE items SET name=?,item_type=?,manufacturer_id=?,supplier_id=?,category_id=?,model=?,serial_number=?,part_number=?,unit=?,description=?,condition=?,min_stock=?,photo=? WHERE id=?""",
                       (d['name'].strip(),d.get('item_type','Werkzeug'),d.get('manufacturer_id') or None,d.get('supplier_id') or None,d.get('category_id') or None,d.get('model',''),d.get('serial_number',''),d.get('part_number',''),d.get('unit','Stück'),d.get('description',''),d.get('condition','Gut'),minimum(d.get('min_stock',0)),d.get('photo',''),iid))
                     if not cur.rowcount: return self.send_json({'error':'Artikel nicht gefunden'},404)
@@ -632,7 +714,11 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self,fmt,*args): print('WerkstattDB:',fmt%args,flush=True)
 
 if __name__=='__main__':
+    try:
+        if backup_ops.apply_pending(DB_PATH,DATA):print('WerkstattDB: Sicherung wiederhergestellt.',flush=True)
+    except (ValueError,sqlite3.Error,OSError) as exc:print('WerkstattDB: Wiederherstellung nicht angewendet:',exc,flush=True)
     init_db()
+    backup_ops.start_daily(DB_PATH,DATA)
     from assist_readonly import start_assist
     try:
         from visual_review import VisualReview

@@ -214,3 +214,7 @@ Die App dreht diese Reihenfolge automatisch um und erstellt denselben Pfad. Du k
 - Wenn ein Name oder die Zuordnung unklar erkannt wurde, bitte vor der Bestätigung korrigieren. Bei einer Bestandsentnahme wird weiterhin geprüft, ob am ausgewählten Lagerort genug Bestand vorhanden ist.
 
 Die Spracherkennung läuft weiterhin lokal über whisper.cpp auf Home Assistant. Für die Mikrofonaufnahme im iPhone-Browser ist HTTPS und eine Mikrofonfreigabe erforderlich.
+
+## Lagerplanung, Einkauf und Datensicherung (1.0.0)
+
+Siehe [Anleitung zu Lager, Einkauf, Sicherungen und Statistik](../docs/WAREHOUSE-PURCHASE.md).
