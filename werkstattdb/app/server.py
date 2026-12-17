@@ -26,6 +26,7 @@ from qrcode.image.svg import SvgPathImage
 DATA=Path(os.environ.get('WERKSTATTDB_DATA','/config')); DATA.mkdir(parents=True,exist_ok=True)
 DB_PATH=DATA/'werkstattdb.db'; STATIC=Path('/app/static'); UPLOADS=DATA/'uploads'
 UPLOADS.mkdir(exist_ok=True)
+PURCHASE_DOCS=DATA/'purchase-documents'; PURCHASE_DOCS.mkdir(mode=0o700,exist_ok=True)
 VISUAL_REVIEW=None
 
 def connect():
@@ -331,7 +332,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self.client_address[0]!='172.30.32.2':return self.send_json({'error':'Dokumente nur über Home Assistant Ingress.'},403)
                 doc=db.execute('SELECT stored_name FROM purchase_documents WHERE id=?',(int(path.rsplit('/',1)[1]),)).fetchone()
                 if not doc or not re.fullmatch(r'[a-f0-9]{32}\.(pdf|jpg|png)',doc['stored_name']):return self.send_json({'error':'Beleg fehlt.'},404)
-                file=UPLOADS/doc['stored_name']
+                file=PURCHASE_DOCS/doc['stored_name']
                 if not file.is_file():return self.send_json({'error':'Beleg fehlt.'},404)
                 return self.download_file(file,doc['stored_name'])
             if path=='/api/tools': return self.send_json(workshop.tool_list(db))
@@ -452,7 +453,7 @@ class Handler(BaseHTTPRequestHandler):
                         elif raw.startswith(b'\xff\xd8\xff'):ext='jpg'
                         elif raw.startswith(b'\x89PNG\r\n\x1a\n'):ext='png'
                         else:raise ValueError('Nur PDF, JPEG oder PNG.')
-                        name=uuid.uuid4().hex+'.'+ext;file=UPLOADS/name
+                        name=uuid.uuid4().hex+'.'+ext;file=PURCHASE_DOCS/name
                         try:
                             file.write_bytes(raw)
                             db.execute('INSERT INTO purchase_documents(order_id,name,stored_name) VALUES(?,?,?)',(int(data['order_id']),workshop.txt(data['name'],'Belegname',200),name))
