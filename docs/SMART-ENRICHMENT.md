@@ -1,6 +1,6 @@
 # WerkstattDB 1.2 – Werkstattassistent und Artikelanreicherung
 
-Die neuen Funktionen laufen im Home-Assistant-Ingress. Die Daten bleiben lokal. Keine automatische Übermittlung an einen externen Anbieter. Die ursprüngliche Siri-Variante bleibt unverändert.
+Die neuen Funktionen laufen im Home-Assistant-Ingress. Die Daten bleiben lokal. Keine automatische Übermittlung an einen externen Anbieter. Die optionale Online-GTIN-Abfrage sendet nur nach ausdrücklicher Bestätigung die Kennung an Open Products Facts. Die ursprüngliche Siri-Variante bleibt unverändert.
 
 ## Werkstattassistent (1.1)
 Unter **Assistent** Fragen schreiben, mit der bestehenden lokalen Whisper-Erkennung diktieren oder per iPhone-Tastaturdiktat eingeben:
@@ -35,4 +35,4 @@ JSON: Liste von Objekten mit denselben Feldern sowie optional properties (Objekt
 
 Rechercheergebnis: format "werkstattdb-enrichment-v1", articles als Liste mit item_id, identity (aus Auftrag unverändert), data (manufacturer, model, part_number, description, aliases, category, gtin, properties), source, confidence ("hoch", "mittel" oder "niedrig"). Konflikte zwischen Quellen vor Import auflösen. Maximal 200 Einträge pro Vorschau.
 
-Kein universeller automatischer Internet-Produktdienst, kein automatisches Web-Scraping, kein automatischer Download von Produktbildern/Handbüchern. Quellen und Linkinformationen können in den Eigenschaften gespeichert werden; vorhandene Nextcloud-Dokumentfunktion bleibt verfügbar. Ein tatsächlicher Part-DB-Dump muss anhand des konkreten Exportformats separat getestet werden. HAOS/iPhone-Kamera und Diktat sind nach dem Update praktisch zu prüfen.
+Optionaler öffentlicher Barcode-Abgleich via [Open Products Facts](https://world.openproductsfacts.org/) (experimentelle, nicht vollständige Datenbank; kein Anspruch auf Treffer oder Verfügbarkeit). Marken-, Produktname-, Kategorie- und Packungsangaben erscheinen als ungeprüfte technische Eigenschaften mit Quellenlink. Kein universeller Internet-Produktdienst, kein automatisches Web-Scraping, kein automatischer Download von Produktbildern/Handbüchern. Quellen und Linkinformationen können in den Eigenschaften gespeichert werden; vorhandene Nextcloud-Dokumentfunktion bleibt verfügbar. Ein tatsächlicher Part-DB-Dump muss anhand des konkreten Exportformats separat getestet werden. HAOS/iPhone-Kamera und Diktat sind nach dem Update praktisch zu prüfen.

@@ -163,3 +163,42 @@ def review(db,rows,commit=False,approval=None,confirmed=False):
         db.execute('UPDATE items SET properties=? WHERE id=?',(json.dumps(cs.properties(props),ensure_ascii=False),iid))
     if not count:raise ValueError('Keine freien Felder zur Übernahme.')
     return dict(ok=True,fields=count)
+
+def public_product(payload,code):
+    """Treat third-party catalog data as unverified, never as an update."""
+    if not isinstance(payload,dict) or payload.get('status')!=1:return None
+    product=payload.get('product')
+    if not isinstance(product,dict) or str(product.get('code'))!=code:return None
+    props={}
+    for key,label in (('product_name','Produktname laut Open Products Facts'),('brands','Marke laut Open Products Facts'),('categories','Kategorie laut Open Products Facts'),('quantity','Packungsangabe laut Open Products Facts')):
+        value=product.get(key)
+        if isinstance(value,str) and value.strip():props[label]=value.strip()[:200]
+    # The source data is not authoritative manufacturer information.
+    image=product.get('image_front_url')
+    if isinstance(image,str) and len(image)<=200:
+        parsed=urlparse(image)
+        if parsed.scheme=='https' and parsed.hostname=='images.openproductsfacts.org' and not parsed.username and not parsed.password:
+            props['Produktbild URL']=image
+    if not props:return None
+    return dict(data={'gtin':code,'properties':props},source='https://world.openproductsfacts.org/product/'+code,confidence='mittel')
+
+def online(db,iid,code,confirmed):
+    if confirmed is not True:raise ValueError('GTIN-Abfrage ausdrücklich bestätigen.')
+    from urllib.request import build_opener,ProxyHandler,HTTPRedirectHandler,Request
+    from urllib.error import URLError
+    code=gtin(code)
+    i=next((x for x in cs.catalog(db) if x['id']==iid),None)
+    if i is None:raise ValueError('Artikel fehlt.')
+    current=from_item(i).get('gtin')
+    if current and current!=code:raise ValueError('Artikel hat eine andere GTIN. Kennung zuerst prüfen.')
+    class NoRedirect(HTTPRedirectHandler):
+        def redirect_request(self,*args,**kwargs):return None
+    url='https://world.openproductsfacts.org/api/v2/product/'+code+'?fields=code,product_name,brands,categories,quantity,image_front_url'
+    try:
+        with build_opener(ProxyHandler({}),NoRedirect()).open(Request(url,headers={'User-Agent':'WerkstattDB/1.2.0 (https://github.com/coeka/ha-werkstattdb)','Accept':'application/json'}),timeout=10) as response:
+            raw=response.read(256001)
+            if len(raw)>256000:raise ValueError('Online-Antwort zu groß.')
+        result=public_product(json.loads(raw),code)
+    except URLError as exc:raise ValueError('Öffentliche Produktdatenbank nicht erreichbar oder kein Treffer. Lokale Quellen/Rechercheauftrag nutzen.') from exc
+    except (TimeoutError,UnicodeError,json.JSONDecodeError) as exc:raise ValueError('Ungültige oder verspätete Online-Antwort.') from exc
+    return dict(articles=[dict(result,item_id=iid,identity=identity(i))] if result else [])

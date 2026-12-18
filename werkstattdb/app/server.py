@@ -466,6 +466,7 @@ class Handler(BaseHTTPRequestHandler):
                         elif action in ('preview','commit'):
                             if action=='preview':db.execute('BEGIN')
                             result=enrichment.review(db,data['articles'],action=='commit',data.get('approval'),data.get('confirmed'))
+                        elif action=='online':return self.send_json(enrichment.online(db,int(data['item_id']),data['gtin'],data.get('confirmed')))
                         elif action=='ocr':return self.send_json(photo_review.suggestions(db,photo_review.ocr(data['image'])))
                         else:raise ValueError('Unbekannte Anreicherungsaktion.')
                         db.commit();return self.send_json(result)

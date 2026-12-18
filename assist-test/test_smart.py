@@ -49,6 +49,15 @@ class SmartTest(unittest.TestCase):
         self.assertEqual(len(e.candidates(self.db,1)['evidence']),4)
         with self.assertRaises(ValueError),self.db:e.review(self.db,[row],True,p['approval'],True)
 
+    def test_public_product_unverified(self):
+        code='4006381333931'
+        result=e.public_product({'status':1,'product':{'code':code,'brands':'Beispiel','product_name':'Testgerät','image_front_url':'https://example.com/image.jpg'}},code)
+        self.assertEqual(result['data']['properties']['Marke laut Open Products Facts'],'Beispiel')
+        self.assertNotIn('Produktbild URL',result['data']['properties'])
+        self.assertNotIn('manufacturer',result['data'])
+        self.assertIsNone(e.public_product({'status':1,'product':{'code':'00000000'}},code))
+        with self.assertRaises(ValueError):e.online(self.db,1,code,False)
+
     def test_import_safety_and_tasks(self):
         with self.assertRaises(ValueError),self.db:e.references(self.db,'[{"name":"bad","gtin":"12345678"}]','test',True)
         with self.db:r=e.references(self.db,'name;manufacturer;mpn\nMuttern M8;Test;123\n','CSV',True)
