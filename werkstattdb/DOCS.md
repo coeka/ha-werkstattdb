@@ -218,3 +218,7 @@ Die Spracherkennung läuft weiterhin lokal über whisper.cpp auf Home Assistant.
 ## Lagerplanung, Einkauf und Datensicherung (1.0.0)
 
 Siehe [Anleitung zu Lager, Einkauf, Sicherungen und Statistik](../docs/WAREHOUSE-PURCHASE.md).
+
+## Werkstattassistent & Artikelpflege (1.2.0)
+
+[Anleitung](../docs/SMART-ENRICHMENT.md)

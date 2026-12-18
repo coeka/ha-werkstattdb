@@ -60,6 +60,9 @@ class HttpInventory(unittest.TestCase):
                     self.assertEqual(call("api/photo/visual",{"output":{"name":"Schraube"}})[0],403)
                     self.assertEqual(call("api/tools")[0],200)
                     self.assertEqual(call("api/admin/backups")[0],403)
+                    self.assertEqual(call("api/smart/query",{"text":"Schraube"})[0],403)
+                    self.assertEqual(call("api/enrichment/status")[0],403)
+                    with urlopen("http://127.0.0.1:"+str(http.server_port)+"/smart.js") as r:self.assertIn(b"smartRun",r.read())
                     self.assertEqual(call("api/admin/snapshot",{"confirmed":True})[0],403)
                     self.assertEqual(call("api/warehouse")[0],200)
                     change={"kind":"transfer","location_id":lid,"target_id":c["id"],"rows":[{"item_id":iid,"quantity":2}]}
