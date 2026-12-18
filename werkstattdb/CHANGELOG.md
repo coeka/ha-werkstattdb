@@ -1,5 +1,13 @@
 # Änderungsprotokoll
 
+## 1.2.0
+- Lokale Artikelanreicherung: getrennte Referenzdaten (JSON/CSV), Barcode-Erfassung, OCR, lokaler Vergleich, Rechercheaufträge und überprüfter Batch-Import.
+- Bestehende Werte bleiben geschützt; Quellen und angegebene Vertrauensstufe werden pro übernommenem Feld gespeichert.
+- Externe Webrecherche nur auf ausdrücklichen Klick oder über ChatGPT-Rechercheauftrag. Keine externe KI-API, keine automatische Internetübermittlung.
+
+## 1.1.0 (in 1.2.0 enthalten)
+- Lokaler Werkstattassistent für Freitextfragen, Alternativvarianten, vorhandene Projekte und Materialbedarf, geführte Sammelbuchungen mit Konflikt- und Reservierungsprüfung. Lokales Whisper-Diktat und iPhone-Tastaturdiktat.
+
 ## 1.0.0
 - Lagerplanung: Vorschläge aus vorhandenen ähnlichen Artikeln, Platzbelegung nach Artikelpositionen, Variantenfamilien, Reststücke, Sammelumbuchung, Lagerortinventur und QR-Auswahl zum Drucken.
 - Einkauf: Lieferantenangebote, Packungsgrößen, Preisverlauf, Einkaufsbedarf nach Lieferant, Bestellungen, Teilwareneingänge, Belegdateien, Belegtext/OCR zur Zuordnung.

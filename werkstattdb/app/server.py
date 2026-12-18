@@ -17,7 +17,10 @@ import workshop
 import ha_status
 import photo_review
 import inventory_plus
+import csv
 import backup_ops
+import smart_assistant
+import enrichment
 import shutil
 import math, os
 from contextlib import closing
@@ -52,6 +55,7 @@ def init_db():
         batch_import.init(db)
         workshop.init(db)
         inventory_plus.init(db)
+        enrichment.init(db)
         migrations={
           'locations':{'qr_token':"TEXT",'nfc_uid':"TEXT DEFAULT ''",'photo':"TEXT DEFAULT ''"},
           'items':{'supplier_id':"INTEGER REFERENCES suppliers(id) ON DELETE SET NULL",'category_id':"INTEGER REFERENCES categories(id) ON DELETE SET NULL",'photo':"TEXT DEFAULT ''"}
@@ -67,7 +71,7 @@ def init_db():
 
 def body(h):
     n=int(h.headers.get('Content-Length','0'))
-    if n>18_000_000: raise ValueError('Anfrage ist zu groß (maximal 18 MB).')
+    if not 0<=n<=18_000_000: raise ValueError('Anfrage ist zu groß (maximal 18 MB).')
     raw=h.rfile.read(n) if n else b'{}'
     ct=h.headers.get('Content-Type','')
     if 'application/json' in ct: return json.loads(raw or b'{}')
@@ -281,6 +285,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(VISUAL_REVIEW.inbox())
         if path=='/batch-import.js':
             return self.send_bytes((STATIC/'batch-import.js').read_bytes(),'application/javascript; charset=utf-8')
+        if path=='/smart.js': return self.send_bytes((STATIC/'smart.js').read_bytes(),'application/javascript; charset=utf-8')
         if path=='/inventory-plus.js': return self.send_bytes((STATIC/'inventory-plus.js').read_bytes(),'application/javascript; charset=utf-8')
         if path=='/workshop.js': return self.send_bytes((STATIC/'workshop.js').read_bytes(),'application/javascript; charset=utf-8')
         if path=='/management.js':
@@ -317,6 +322,15 @@ class Handler(BaseHTTPRequestHandler):
                 try: return self.send_json(catalog_search.search(db,parse_qs(urlparse(self.path).query).get('q',[''])[0]))
                 except ValueError as e: return self.send_json({'error':str(e)},400)
             if path=='/api/ha/status': return self.send_json(ha_status.summary(db))
+            if path.startswith('/api/enrichment/'):
+                if self.client_address[0]!='172.30.32.2':return self.send_json({'error':'Artikelanreicherung nur über Home Assistant Ingress.'},403)
+                try:
+                    query=parse_qs(urlparse(self.path).query)
+                    if path=='/api/enrichment/candidates':return self.send_json(enrichment.candidates(db,int(query.get('item_id',['0'])[0]),query.get('gtin',[None])[0]))
+                    if path=='/api/enrichment/local-batch':return self.send_json(enrichment.local_batch(db,int(query.get('offset',['0'])[0])))
+                    if path=='/api/enrichment/tasks':return self.send_json(enrichment.tasks(db,offset=int(query.get('offset',['0'])[0])))
+                    if path=='/api/enrichment/status':return self.send_json({'references':db.execute('SELECT COUNT(*) FROM enrichment_reference').fetchone()[0]})
+                except (ValueError,TypeError,KeyError) as e:return self.send_json({'error':str(e)},400)
             if path=='/api/warehouse':return self.send_json(inventory_plus.warehouse_view(db))
             if path in ('/api/warehouse/suggestions','/api/warehouse/count'):
                 try:
@@ -431,6 +445,31 @@ class Handler(BaseHTTPRequestHandler):
             data=body(self)
             if not isinstance(data,dict): raise ValueError('JSON-Objekt erforderlich.')
             with connect() as db:
+                if path.startswith('/api/smart/') or path.startswith('/api/enrichment/'):
+                    if self.client_address[0]!='172.30.32.2':return self.send_json({'error':'Assistent und Anreicherung nur über Home Assistant Ingress.'},403)
+                    action=path.rsplit('/',1)[1]
+                    if path.startswith('/api/smart/'):
+                        if action=='transcribe':return self.send_json({'transcript':transcribe_wav(base64.b64decode(data['audio'],validate=True))[:2000]})
+                        if action=='query':
+                            transcript=data.get('text','')
+                            db.execute('BEGIN')
+                            return self.send_json(dict(smart_assistant.query(db,transcript),transcript=transcript))
+                        if action in ('preview','commit'):
+                            if action=='preview':db.execute('BEGIN')
+                            result=smart_assistant.booking(db,data,action=='commit')
+                            db.commit();return self.send_json(result)
+                    else:
+                        if action=='reference':
+                            try:result=enrichment.references(db,data['text'],data['source'],data.get('confirmed'))
+                            except (csv.Error, json.JSONDecodeError) as e:raise ValueError('Referenzdatei ungültig.') from e
+                        elif action=='tasks':return self.send_json(enrichment.tasks(db,data['ids'],200))
+                        elif action in ('preview','commit'):
+                            if action=='preview':db.execute('BEGIN')
+                            result=enrichment.review(db,data['articles'],action=='commit',data.get('approval'),data.get('confirmed'))
+                        elif action=='ocr':return self.send_json(photo_review.suggestions(db,photo_review.ocr(data['image'])))
+                        else:raise ValueError('Unbekannte Anreicherungsaktion.')
+                        db.commit();return self.send_json(result)
+                    raise ValueError('Unbekannte Assistentenaktion.')
                 if path.startswith('/api/warehouse/'):
                     action=path.rsplit('/',1)[1]
                     if action in ('preview','commit'):

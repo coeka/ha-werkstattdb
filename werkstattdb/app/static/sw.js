@@ -1,5 +1,5 @@
-const CACHE = "werkstattdb-shell-v15";
-const SHELL = ["./", "./index.html", "./styles.css", "./app.js", "./management.js?v=048", "./workshop.js?v=070", "./inventory-plus.js?v=100", "./visual-review.js?v=045", "./batch-import.js?v=048", "./manifest.webmanifest", "./icon.svg", "./html5-qrcode.min.js"];
+const CACHE = "werkstattdb-shell-v16";
+const SHELL = ["./", "./index.html", "./styles.css", "./app.js", "./management.js?v=048", "./workshop.js?v=070", "./inventory-plus.js?v=100", "./smart.js?v=120", "./visual-review.js?v=045", "./batch-import.js?v=048", "./manifest.webmanifest", "./icon.svg", "./html5-qrcode.min.js"];
 self.addEventListener("install", event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener("activate", event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('werkstattdb-shell-') && key !== CACHE).map(key => caches.delete(key)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", event => {
