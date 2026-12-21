@@ -134,7 +134,7 @@ def merge_plan(db,source,target):
     rows={r["id"]:r for r in catalog(db) if r["id"] in (source,target)}
     if len(rows)!=2: raise ValueError("Artikel nicht gefunden.")
     a,b=rows[source],rows[target]
-    for table in ("loans","maintenance","project_materials","item_links","supplier_offers","price_history","purchase_lines","variants","remnants","enrichment_evidence"):
+    for table in ("loans","maintenance","project_materials","item_links","supplier_offers","price_history","imported_prices","purchase_lines","variants","remnants","enrichment_evidence"):
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone():
             sql="SELECT 1 FROM "+table+" WHERE item_id=?"+(" OR related_id=?" if table=="item_links" else " OR source_id=?" if table=="remnants" else "")
             if db.execute(sql,(source,source) if table in ("item_links","remnants") else (source,)).fetchone(): raise ValueError("Quellartikel hat Werkzeug-/Projektverknüpfungen. Ziel auswählen oder Verknüpfung zuerst klären.")

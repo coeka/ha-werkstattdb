@@ -2,7 +2,7 @@
 
 Home-Assistant-App zur Verwaltung von Werkzeugen, Materialien, Lagerorten und Werkstattbestand.
 
-> **Entwicklungsstand: Version 1.2.1.** Noch nicht auf einer realen HAOS-Installation und auf allen Zielarchitekturen validiert. Vor dem produktiven Einsatz unbedingt mit Testdaten prüfen.
+> **Entwicklungsstand: Version 1.2.2.** Noch nicht auf einer realen HAOS-Installation und auf allen Zielarchitekturen validiert. Vor dem produktiven Einsatz unbedingt mit Testdaten prüfen.
 
 ## Funktionen
 
@@ -25,7 +25,7 @@ Installations-, Funktions- und Updateanleitung: [werkstattdb/DOCS.md](werkstattd
 
 ## Version
 
-Aktuelle App-Version: **1.2.1**. Updates erfolgen über den Home-Assistant-Supervisor.
+Aktuelle App-Version: **1.2.2**. Updates erfolgen über den Home-Assistant-Supervisor.
 
 ## Noch nicht enthalten
 
@@ -38,7 +38,7 @@ Aktuelle App-Version: **1.2.1**. Updates erfolgen über den Home-Assistant-Super
 
 Die SQLite-Datenbank und Fotos liegen im persistenten App-Konfigurationsordner. Dokumente werden optional zu Nextcloud übertragen. Das Nextcloud-App-Passwort wird lokal in der Datenbank gespeichert. Keine echten Bestandsdaten verwenden, bevor HAOS-Installation, Datenbankmigration, Ingress und Nextcloud-Verbindung praktisch getestet wurden. Vor Updates ein Home-Assistant-Backup erstellen.
 
-## Weitere Funktionen bis 1.2.1
+## Weitere Funktionen bis 1.2.2
 
 [Artikelsuche, Bestandsmanagement und Dubletten](docs/SEARCH-STOCK.md) · [Batch-Erstinventur](docs/BATCH-IMPORT.md)
 
@@ -49,3 +49,5 @@ Die SQLite-Datenbank und Fotos liegen im persistenten App-Konfigurationsordner. 
 [Werkstattassistent und Artikelanreicherung](docs/SMART-ENRICHMENT.md)
 
 [Inkrementeller Datenaustausch mit ChatGPT](docs/SYNC-EXCHANGE.md)
+
+[Preis-Massenimport und Bestandsbewertung](docs/PRICE-IMPORT.md)

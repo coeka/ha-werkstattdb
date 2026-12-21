@@ -1,5 +1,11 @@
 # Änderungsprotokoll
 
+## 1.2.2
+- Erstinventur übernimmt optionale strukturierte Euro-Preise und zeigt sie in der Vorschau; bestehende Inventurdateien bleiben kompatibel.
+- Eigenständiger, geprüfter Preis-Massenimport für vorhandene Artikel nach stabiler Artikelkennung oder eindeutigen Stammdaten, ohne Bestandsänderung.
+- Einkaufspreise, Packungsgrößen, Lieferantenangabe, optionales Datum und Quelle, Schätzwerte und historische Angebotspreise.
+- Preisverlauf am Artikel und im Einkauf; Bestandswert nach Einkaufspreis-, Schätz- und Angebotsbasis aufgeteilt. Historische Preisimporte erzeugen keine Wareneingänge oder Ausgaben.
+
 ## 1.2.1
 - Separater ChatGPT-Änderungsimport und Bestands-/Stammdatenexport mit dauerhaft eindeutigen Artikel- und Lagerortschlüsseln.
 - Zugänge, Entnahmen, Umbuchungen, Stammdatenänderungen, neue Artikel/Lagerorte und Hierarchieänderungen in einer atomaren Vorschau.

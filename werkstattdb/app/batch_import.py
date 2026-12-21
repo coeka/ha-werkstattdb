@@ -10,12 +10,14 @@ from contextlib import closing
 from apple_preview import norm
 import stock_ops
 import catalog_search
+import price_import
 
 MAX_ARTICLES=250
 MAX_LOCATIONS=250
 MAX_BYTES=1_000_000
 KEY=secrets.token_bytes(32)
 FIELDS={"name","hersteller","modell","artikelnummer","seriennummer","beschreibung","einheit","menge","lagerort","typ","synonyme","eigenschaften"}
+FIELDS |= price_import.PRICE_FIELDS
 REQUIRED={"name","einheit","menge","lagerort"}
 
 def canonical(value):
@@ -27,6 +29,7 @@ def digest(value):
 def init(db):
     stock_ops.init(db)
     catalog_search.init(db)
+    price_import.init(db)
     db.execute("""CREATE TABLE IF NOT EXISTS inventory_imports(
         import_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE,
         article_count INTEGER NOT NULL, movement_count INTEGER NOT NULL,
@@ -62,12 +65,14 @@ def normalize(data):
         q=a["menge"]
         if type(q) not in (int,float) or not 0<=q<=1e9 or not math.isfinite(q):
             raise ValueError(f"Artikel {i}: Menge muss eine bekannte Zahl zwischen 0 und 1 Milliarde sein.")
-        row={k:text_field(a.get(k),f"Artikel {i} / {k}",k in ("name","einheit")) for k in FIELDS-{"menge","lagerort","synonyme","eigenschaften"}}
+        row={k:text_field(a.get(k),f"Artikel {i} / {k}",k in ("name","einheit")) for k in FIELDS-{"menge","lagerort","synonyme","eigenschaften"}-price_import.PRICE_FIELDS}
         # Preserve fingerprints of v1 files that do not contain the new optional fields.
         alt=catalog_search.aliases(a.get("synonyme"))
         props=catalog_search.properties(a.get("eigenschaften"))
         if alt: row["synonyme"]=alt
         if props: row["eigenschaften"]=props
+        prices=price_import.normalize_article(a)
+        if prices:row["preise"]=prices
         row["menge"]=float(q)
         row["lagerort"]=path_field(a["lagerort"],f"Artikel {i}")
         if row["typ"] and row["typ"] not in ("Werkzeug","Elektrowerkzeug","Verbrauchsmaterial","Material","Maschine","Sonstiges"):
@@ -79,7 +84,7 @@ def normalize(data):
 
 def plan(db,data):
     data=normalize(data)
-    fingerprint=digest({"format":data["format"],"lagerorte":sorted(data["lagerorte"],key=canonical),"artikel":sorted(data["artikel"],key=canonical)})
+    fingerprint=digest({"format":data["format"],"lagerorte":sorted(data["lagerorte"],key=canonical),"artikel":sorted([{k:v for k,v in a.items() if k!="preise"} for a in data["artikel"]],key=canonical)})
     # A previous committed import must never reapply a snapshot after stock changes.
     prior=db.execute("SELECT import_id,fingerprint FROM inventory_imports WHERE import_id=? OR fingerprint=?",(data["import_id"],fingerprint)).fetchone()
     if prior:
@@ -88,7 +93,7 @@ def plan(db,data):
     locations=[dict(r) for r in db.execute("SELECT id,name,parent_id FROM locations ORDER BY id")]
     makers=[dict(r) for r in db.execute("SELECT id,name FROM manufacturers ORDER BY id")]
     items=[dict(r) for r in db.execute("SELECT id,name,manufacturer_id,model,part_number,serial_number,unit,item_type,description,aliases,properties FROM items ORDER BY id")]
-    new_locations=[]; new_makers=[]; new_items=[]; rows=[]; warnings=[]; seen=set()
+    new_locations=[]; new_makers=[]; new_items=[]; rows=[]; warnings=[]; seen=set(); prices=[]
     def resolve_path(parts):
         parent=None
         actual=[]
@@ -130,6 +135,7 @@ def plan(db,data):
                 warnings.append(f"Artikel {i}: ähnlicher Artikel vorhanden, separate Neuanlage prüfen.")
             item={"id":"I"+str(len(new_items)+1),"name":a["name"],"manufacturer_id":mid,"model":a["modell"],"part_number":a["artikelnummer"],"serial_number":a["seriennummer"],"unit":a["einheit"],"item_type":a["typ"] or "Werkzeug","description":a["beschreibung"],"aliases":a.get("synonyme",""),"properties":json.dumps(a.get("eigenschaften",{}),ensure_ascii=False,sort_keys=True)}
             items.append(item);new_items.append(item)
+        if a.get("preise"):prices.append((item["id"],item["name"],item["unit"],a["preise"]))
         key=(item["id"],lid)
         if key in seen: raise ValueError(f"Artikel {i}: gleicher Artikel am selben Lagerort doppelt enthalten; Mengen zusammenfassen.")
         seen.add(key)
@@ -140,7 +146,7 @@ def plan(db,data):
         before=old if old is not None else 0
         if not math.isfinite(before): raise ValueError("Ungültiger vorhandener Bestand.")
         rows.append({"article":a,"item_id":item["id"],"location_id":lid,"path":path,"before":before,"after":a["menge"],"delta":a["menge"]-before,"existing_stock":old is not None,"existing_item":type(item["id"]) is int,"matched_item":item,"matched_maker":next((m["name"] for m in makers if m["id"]==item["manufacturer_id"]),"")})
-    return {"import_id":data["import_id"],"fingerprint":fingerprint,"rows":rows,"new_locations":new_locations,"new_makers":new_makers,"new_items":new_items,"warnings":warnings,
+    return {"import_id":data["import_id"],"fingerprint":fingerprint,"rows":rows,"new_locations":new_locations,"new_makers":new_makers,"new_items":new_items,"warnings":warnings,"price_rows":price_import.price_rows(db,prices),
             "changes_existing":any(r["existing_stock"] and r["delta"]!=0 for r in rows),
             "has_new":bool(new_locations or new_makers or new_items)}
 
@@ -178,5 +184,6 @@ def commit(db,data,approval,confirmed,confirm_new,confirm_existing):
             if r["delta"]!=0:
                 stock_ops.record(db,oid,iid,lid,r["before"],r["after"],"Batch-Erstinventur "+p["import_id"])
                 movements+=1
+        imported_prices=price_import.save_rows(db,p["price_rows"],real)
         db.execute("INSERT INTO inventory_imports(import_id,fingerprint,article_count,movement_count) VALUES(?,?,?,?)",(p["import_id"],p["fingerprint"],len(p["rows"]),movements))
-    return {"status":"imported","articles":len(p["rows"]),"movements":movements,"new_locations":len(p["new_locations"]),"new_items":len(p["new_items"]),"new_makers":len(p["new_makers"])}
+    return {"status":"imported","articles":len(p["rows"]),"movements":movements,"new_locations":len(p["new_locations"]),"new_items":len(p["new_items"]),"new_makers":len(p["new_makers"]),"prices":imported_prices}

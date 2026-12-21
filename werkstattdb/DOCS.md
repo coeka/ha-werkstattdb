@@ -226,3 +226,7 @@ Siehe [Anleitung zu Lager, Einkauf, Sicherungen und Statistik](../docs/WAREHOUSE
 ## Inkrementeller ChatGPT-Datenaustausch (1.2.1)
 
 [Anleitung](../docs/SYNC-EXCHANGE.md)
+
+## Preis-Massenimport (1.2.2)
+
+[Anleitung](../docs/PRICE-IMPORT.md)

@@ -85,10 +85,12 @@ def export(db):
         FROM pairs p LEFT JOIN item_locations il USING(item_id,location_id) LEFT JOIN latest m USING(item_id,location_id) LEFT JOIN holds h USING(item_id,location_id)"""):
         if row['item_id'] in keys and row['location_id'] in locs:
             stocks.append(dict(item_key=keys[row['item_id']][0],location_key=locs[row['location_id']]['qr_token'],quantity=row['quantity'],revision=row['revision'],reserved=row['reserved']))
+    price_rows=w.fetch(db,'''SELECT item_id,kind,unit,pack_qty,pack_price,supplier,price_date,source FROM imported_prices ORDER BY id''') if db.execute("SELECT 1 FROM sqlite_master WHERE name='imported_prices'").fetchone() else []
+    price_records=[dict({k:v for k,v in r.items() if k!='item_id'},item_key=keys[r['item_id']][0]) for r in price_rows if r['item_id'] in keys]
     last=history(db)
     if last:last[0]['event_ids']=[r[0] for r in db.execute('SELECT event_id FROM sync_events WHERE batch_id=? ORDER BY rowid',(last[0]['batch_id'],))]
     return dict(format='werkstattdb-sync-snapshot-v1',dataset_id=dataset(db),exported_at=datetime.now(timezone.utc).isoformat(),
-        last_import=last[0] if last else None,articles=articles,locations=locations,stocks=stocks,
+        last_import=last[0] if last else None,articles=articles,locations=locations,stocks=stocks,price_records=price_records,
         change_schema={
             'file':{'format':FORMAT,'dataset_id':'aus diesem Export','batch_id':'neue UUID v4','events':'Liste in zeitlicher Reihenfolge'},
             'all_events':{'event_id':'dauerhafte UUID v4 je realem Ereignis','kind':'einer der folgenden Typen','occurred_at':'optional: tatsächlicher Zeitpunkt ISO 8601 mit Zeitzone, z. B. 2026-12-21T14:30:00+01:00'},

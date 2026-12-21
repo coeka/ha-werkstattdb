@@ -93,7 +93,7 @@ async function refreshPurchasing(){
       const file=plusNode(card,'input');file.type='file';file.accept='application/pdf,image/jpeg,image/png';file.setAttribute('aria-label','Kaufbeleg zur Bestellung #'+o.id);
       plusButton(card,'Beleg hinterlegen',async()=>{const f=file.files[0];if(!f||f.size>8000000)return toast('PDF/JPEG/PNG bis 8 MB wählen.');await plusAction('purchasing','document',{order_id:o.id,name:f.name,data:await fileData(f)},'Beleg lokal speichern?')});
     }
-    const hist=ipEl('prices-result');hist.replaceChildren();for(const p of purchaseData.prices)plusRow(hist,p.created_at+' · '+p.name+' · '+p.supplier+' · '+money(p.pack_price)+' / '+qty(p.pack_qty)+' '+p.unit+' · '+p.source);
+    const hist=ipEl('prices-result');hist.replaceChildren();for(const p of purchaseData.prices)plusRow(hist,(p.price_date||p.created_at)+' · '+p.name+' · '+(p.supplier||'Ohne Lieferant')+' · '+priceNumber(p.pack_price)+' € / '+qty(p.pack_qty)+' '+p.unit+' · '+priceNumber(p.pack_price/p.pack_qty)+' € je '+p.unit+' · '+p.source);
   }catch(e){plusStatus('purchase-status',e.message)}
 }
 ipEl('purchase-refresh').onclick=refreshPurchasing;
@@ -106,8 +106,8 @@ async function receiptSearch(image){const root=ipEl('receive-matches');root.text
 ipEl('receive-search').onclick=()=>receiptSearch();ipEl('receive-ocr').onclick=async()=>{const f=ipEl('receive-photo').files[0];if(!f||f.size>8000000)return toast('Foto bis 8 MB auswählen.');await receiptSearch(await fileData(f))};
 async function refreshStatistics(){
   try{const d=await api('api/statistics?days='+ipNum('stats-days')),root=ipEl('stats-result');root.replaceChildren();const metrics=plusNode(root,'div');metrics.className='plus-metrics';
-    for(const [label,v] of [['Artikel',d.articles],['Bestandswert (geschätzt)',money(d.stock_value)],['Bewertete Artikel',d.priced_articles+' · '+d.unpriced_articles+' ohne Preis'],['Wareneingangswert (Zeitraum)',money(d.purchase_cost)]]){const card=plusNode(metrics,'div');plusNode(card,'p',label);plusNode(card,'strong',v)}
-    plusNode(root,'p','Bestandswert nur anhand hinterlegter Preise; unbekannte Preise nicht als null angesetzt. Wareneingangswert auf Bestellpreisbasis.');
+    for(const [label,v] of [['Artikel',d.articles],['Bestandswert (geschätzt)',money(d.stock_value)],['Davon Einkaufspreisbasis',money(d.purchase_basis_value)],['Davon Schätzwertbasis',money(d.estimate_basis_value)],['Davon Angebotsbasis',money(d.offer_basis_value)],['Bewertete Artikel',d.priced_articles+' · '+d.unpriced_articles+' ohne Preis'],['Wareneingangswert (Zeitraum)',money(d.purchase_cost)]]){const card=plusNode(metrics,'div');plusNode(card,'p',label);plusNode(card,'strong',v)}
+    plusNode(root,'p','Bestandswert anhand bekannter Einkaufspreise, ersatzweise Schätz-/Angebotswerten. Unbekannte Preise nicht als null angesetzt. Wareneingangswert enthält nur gebuchte Bestellwareneingänge, keine historischen Preisimporte.');
     plusNode(root,'h3','Bestände nach Einheit');for(const [u,q] of Object.entries(d.units))plusRow(root,qty(q)+' '+u);
     plusNode(root,'h3','Entnahmen (ohne Umbuchungen, Korrekturen und Stornos)');for(const r of d.withdrawals)plusRow(root,qty(r.quantity)+' '+r.unit);if(!d.withdrawals.length)plusNode(root,'p','Keine erfassten Entnahmen.');
     const chart=(title,rows,key)=>{plusNode(root,'h3',title);const max=Math.max(1,...rows.map(r=>r[key]));for(const r of rows){plusNode(root,'p',r.name+' · '+qty(r[key]));const bar=plusNode(root,'div');bar.className='plus-bar';const fill=plusNode(bar,'div');fill.style.width=(100*r[key]/max)+'%'}if(!rows.length)plusNode(root,'p','Keine Daten im Zeitraum.')};

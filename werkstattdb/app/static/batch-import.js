@@ -33,6 +33,7 @@
     root.replaceChildren();
     node(root,'h3',p.rows.length+' Artikelpositionen · '+p.new_items.length+' neue Artikel · '+p.new_locations.length+' neue Lagerorte · '+p.new_makers.length+' neue Hersteller');
     node(root,'p','Gezählter Bestand ersetzt ausschließlich den Bestand am jeweils angegebenen Lagerort. Nicht aufgeführte Bestände werden nicht geändert.');
+    if(p.price_rows?.length)node(root,'p',p.price_rows.filter(r=>!r.already_exists).length+' neue Preisangaben; '+p.price_rows.filter(r=>r.already_exists).length+' bereits vorhanden. Preise ändern keine Bestandsmenge.');
     if(p.new_locations.length){
       const d=node(root,'details');d.open=true;node(d,'summary','Neue Lagerorte ('+p.new_locations.length+')');
       for(const l of p.new_locations)node(d,'p',l.path.join(' › '));
@@ -47,6 +48,7 @@
       if(a.beschreibung)node(box,'p',a.beschreibung);
       if(a.synonyme)node(box,'p','Alternative Namen: '+a.synonyme);
       if(a.eigenschaften)node(box,'p',Object.entries(a.eigenschaften).map(([k,v])=>k+': '+v).join(' · '));
+      for(const pr of a.preise||[])node(box,'p','Preis: '+priceLabel(pr)+' · '+priceNumber(pr.pack_price)+' € / '+fmt(pr.pack_qty)+' '+a.einheit+' · '+priceNumber(pr.pack_price/pr.pack_qty)+' € je '+a.einheit);
       node(box,'p',r.path.join(' › '));
       node(box,'p',r.existing_item?'Vorhandener Artikel #'+r.item_id+' · '+[m.name,r.matched_maker,m.model,m.part_number,m.serial_number].filter(Boolean).join(' · '):'NEU: Artikel wird angelegt');
       node(box,'p','Bestand: '+fmt(r.before)+' → '+fmt(r.after)+' '+a.einheit+' ('+(r.delta>0?'+':'')+fmt(r.delta)+')');
@@ -79,7 +81,7 @@
       try{
         const result=await api('commit',{data,approval:p.approval,confirmed:true,confirm_new:!!newCheck?.checked,confirm_existing:!!stockCheck?.checked});
         root.replaceChildren();input.value='';file.value='';
-        status.textContent='Import abgeschlossen: '+result.articles+' Positionen, '+result.movements+' Bestandsänderungen, '+result.new_locations+' neue Lagerorte.';
+        status.textContent='Import abgeschlossen: '+result.articles+' Positionen, '+result.movements+' Bestandsänderungen, '+result.new_locations+' neue Lagerorte, '+(result.prices||0)+' neue Preisangaben.';
         if(typeof loadData==='function')await loadData();
       }catch(e){root.replaceChildren();status.textContent=e.message+' Vor einem erneuten Import Bestand bzw. Importstatus prüfen.';}
       finally{setBusy(false);}
