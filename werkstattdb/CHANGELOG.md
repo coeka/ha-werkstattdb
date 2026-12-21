@@ -1,5 +1,9 @@
 # Änderungsprotokoll
 
+## 1.2.3
+- Kompakter DIN-A4-Druck für einzelne, ausgewählte und alle QR-Etiketten: 30 pro Seite (5 × 6), optional 24 (4 × 6).
+- Feste Millimetermaße, explizite Seitenumbrüche, QR-Ruhezone mit vier Modulen und Prüfung der Bildladefehler vor dem Drucken; bestehende QR-/NFC-Kennungen bleiben gültig.
+
 ## 1.2.2
 - Erstinventur übernimmt optionale strukturierte Euro-Preise und zeigt sie in der Vorschau; bestehende Inventurdateien bleiben kompatibel.
 - Eigenständiger, geprüfter Preis-Massenimport für vorhandene Artikel nach stabiler Artikelkennung oder eindeutigen Stammdaten, ohne Bestandsänderung.
