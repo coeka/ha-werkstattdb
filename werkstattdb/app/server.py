@@ -21,6 +21,7 @@ import csv
 import backup_ops
 import smart_assistant
 import enrichment
+import sync_exchange
 import shutil
 import math, os
 from contextlib import closing
@@ -68,6 +69,7 @@ def init_db():
             db.execute('UPDATE locations SET qr_token=? WHERE id=?',('WDB-LOC-'+uuid.uuid4().hex,row['id']))
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_location_qr_token ON locations(qr_token)")
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_location_nfc_uid ON locations(nfc_uid) WHERE nfc_uid IS NOT NULL AND nfc_uid<>''")
+        sync_exchange.init(db)
 
 def body(h):
     n=int(h.headers.get('Content-Length','0'))
@@ -285,6 +287,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(VISUAL_REVIEW.inbox())
         if path=='/batch-import.js':
             return self.send_bytes((STATIC/'batch-import.js').read_bytes(),'application/javascript; charset=utf-8')
+        if path=='/sync.js': return self.send_bytes((STATIC/'sync.js').read_bytes(),'application/javascript; charset=utf-8')
         if path=='/smart.js': return self.send_bytes((STATIC/'smart.js').read_bytes(),'application/javascript; charset=utf-8')
         if path=='/inventory-plus.js': return self.send_bytes((STATIC/'inventory-plus.js').read_bytes(),'application/javascript; charset=utf-8')
         if path=='/workshop.js': return self.send_bytes((STATIC/'workshop.js').read_bytes(),'application/javascript; charset=utf-8')
@@ -322,6 +325,12 @@ class Handler(BaseHTTPRequestHandler):
                 try: return self.send_json(catalog_search.search(db,parse_qs(urlparse(self.path).query).get('q',[''])[0]))
                 except ValueError as e: return self.send_json({'error':str(e)},400)
             if path=='/api/ha/status': return self.send_json(ha_status.summary(db))
+            if path.startswith('/api/sync/'):
+                if self.client_address[0]!='172.30.32.2':return self.send_json({'error':'Datenaustausch nur über Home Assistant Ingress.'},403)
+                try:
+                    if path=='/api/sync/export':return self.send_json(sync_exchange.export(db))
+                    if path=='/api/sync/history':return self.send_json(sync_exchange.history(db))
+                except (ValueError,TypeError,sqlite3.Error) as e:return self.send_json({'error':str(e)},400)
             if path.startswith('/api/enrichment/'):
                 if self.client_address[0]!='172.30.32.2':return self.send_json({'error':'Artikelanreicherung nur über Home Assistant Ingress.'},403)
                 try:
@@ -445,6 +454,11 @@ class Handler(BaseHTTPRequestHandler):
             data=body(self)
             if not isinstance(data,dict): raise ValueError('JSON-Objekt erforderlich.')
             with connect() as db:
+                if path.startswith('/api/sync/'):
+                    if self.client_address[0]!='172.30.32.2':return self.send_json({'error':'Datenaustausch nur über Home Assistant Ingress.'},403)
+                    if path=='/api/sync/preview':return self.send_json(sync_exchange.review(db,data['changes']))
+                    if path=='/api/sync/commit':return self.send_json(sync_exchange.review(db,data['changes'],True,data.get('approval'),data.get('confirmed')))
+                    raise ValueError('Unbekannte Datenaustauschaktion.')
                 if path.startswith('/api/smart/') or path.startswith('/api/enrichment/'):
                     if self.client_address[0]!='172.30.32.2':return self.send_json({'error':'Assistent und Anreicherung nur über Home Assistant Ingress.'},403)
                     action=path.rsplit('/',1)[1]

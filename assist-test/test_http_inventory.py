@@ -1,5 +1,6 @@
 """Integration smoke test against the actual ingress handler (temporary SQLite)."""
 import json
+import uuid
 import os
 import sys
 import tempfile
@@ -21,7 +22,12 @@ class HttpInventory(unittest.TestCase):
                 server.DATA=Path(tmp);server.DB_PATH=Path(tmp)/"test.db"
                 server.STATIC=Path(__file__).resolve().parents[1]/"werkstattdb/app/static"
                 server.init_db();server.init_db() # idempotent migration
-                http=server.ThreadingHTTPServer(("127.0.0.1",0),server.Handler)
+                trusted_ingress=False
+                class TestHandler(server.Handler):
+                    def setup(self):
+                        super().setup()
+                        if trusted_ingress:self.client_address=("172.30.32.2",self.client_address[1])
+                http=server.ThreadingHTTPServer(("127.0.0.1",0),TestHandler)
                 thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
                 def call(path,data=None,method=None):
                     req=Request("http://127.0.0.1:"+str(http.server_port)+"/"+path,
@@ -82,6 +88,19 @@ class HttpInventory(unittest.TestCase):
                     self.assertEqual(call("api/purchasing/receive",receipt)[0],400)
                     self.assertEqual(call("api/statistics?days=90")[1]["purchase_cost"],10)
 
+                    self.assertEqual(call("api/sync/export")[0],403)
+                    self.assertEqual(call("api/sync/preview",{"changes":{}})[0],403)
+                    trusted_ingress=True
+                    code,snap=call("api/sync/export");self.assertEqual(code,200)
+                    ik=snap["articles"][0]["item_key"];lk=next(x["location_key"] for x in snap["locations"] if x["name"]=="Kiste 3")
+                    pair=next(x for x in snap["stocks"] if x["item_key"]==ik and x["location_key"]==lk)
+                    changes={"format":"werkstattdb-changes-v1","dataset_id":snap["dataset_id"],"batch_id":str(uuid.uuid4()),"events":[{"kind":"stock","event_id":str(uuid.uuid4()),"item_key":ik,"location_key":lk,"expected_quantity":pair["quantity"],"expected_revision":pair["revision"],"delta":1,"unit":"Stück"}]}
+                    code,preview=call("api/sync/preview",{"changes":changes});self.assertEqual(code,200)
+                    self.assertEqual(call("api/sync/commit",{"changes":changes,"approval":preview["approval"],"confirmed":True})[0],200)
+                    self.assertEqual(call("api/sync/preview",{"changes":changes})[0],400)
+                    self.assertEqual(call("api/sync/history")[1][0]["event_count"],1)
+                    trusted_ingress=False
+                    with urlopen("http://127.0.0.1:"+str(http.server_port)+"/sync.js") as r:self.assertIn(b"sync-preview",r.read())
                     with urlopen("http://127.0.0.1:"+str(http.server_port)+"/management.js") as r:
                         self.assertIn(b"refreshManagement",r.read())
                 finally:
