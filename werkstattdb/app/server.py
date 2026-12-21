@@ -267,7 +267,7 @@ class Handler(BaseHTTPRequestHandler):
         with open(file,'rb') as f: shutil.copyfileobj(f,self.wfile,1024*1024)
     def do_GET(self):
         path=urlparse(self.path).path
-        static={'/styles.css':('styles.css','text/css; charset=utf-8'),'/app.js':('app.js','application/javascript; charset=utf-8'),'/sw.js':('sw.js','application/javascript; charset=utf-8'),'/html5-qrcode.min.js':('html5-qrcode.min.js','application/javascript; charset=utf-8')}
+        static={'/styles.css':('styles.css','text/css; charset=utf-8'),'/app.js':('app.js','application/javascript; charset=utf-8'),'/qr-print.js':('qr-print.js','application/javascript; charset=utf-8'),'/sw.js':('sw.js','application/javascript; charset=utf-8'),'/html5-qrcode.min.js':('html5-qrcode.min.js','application/javascript; charset=utf-8')}
         if path in ('/','/index.html'): return self.send_bytes((STATIC/'index.html').read_bytes(),'text/html; charset=utf-8')
         if path=='/manifest.webmanifest': return self.send_bytes((STATIC/'manifest.webmanifest').read_bytes(),'application/manifest+json')
         if path=='/icon.svg': return self.send_bytes((STATIC/'icon.svg').read_bytes(),'image/svg+xml')
