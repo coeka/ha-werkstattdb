@@ -222,3 +222,7 @@ Siehe [Anleitung zu Lager, Einkauf, Sicherungen und Statistik](../docs/WAREHOUSE
 ## Werkstattassistent & Artikelpflege (1.2.0)
 
 [Anleitung](../docs/SMART-ENRICHMENT.md)
+
+## Inkrementeller ChatGPT-Datenaustausch (1.2.1)
+
+[Anleitung](../docs/SYNC-EXCHANGE.md)

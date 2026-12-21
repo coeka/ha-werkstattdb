@@ -1,5 +1,11 @@
 # Änderungsprotokoll
 
+## 1.2.1
+- Separater ChatGPT-Änderungsimport und Bestands-/Stammdatenexport mit dauerhaft eindeutigen Artikel- und Lagerortschlüsseln.
+- Zugänge, Entnahmen, Umbuchungen, Stammdatenänderungen, neue Artikel/Lagerorte und Hierarchieänderungen in einer atomaren Vorschau.
+- Schutz vor doppelten Datei-/Ereignisimporten, veralteten Revisionen, Mengen- und Reservierungskonflikten; Importprotokoll und optional tatsächlicher Bewegungszeitpunkt.
+- Bestehende QR-/NFC-Kennungen und Erstinventurformat unverändert.
+
 ## 1.2.0
 - Lokale Artikelanreicherung: getrennte Referenzdaten (JSON/CSV), Barcode-Erfassung, OCR, lokaler Vergleich, Rechercheaufträge und überprüfter Batch-Import.
 - Bestehende Werte bleiben geschützt; Quellen und angegebene Vertrauensstufe werden pro übernommenem Feld gespeichert.
