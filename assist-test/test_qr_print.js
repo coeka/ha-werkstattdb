@@ -37,3 +37,26 @@ test('escapes label content and blocks automatic printing on image failure',()=>
   assert.ok(html.includes('token&lt;&amp;'));
   assert.match(html,/!img.complete\|\|!img.naturalWidth/);
 });
+
+test('print invocation opens the selected labels and reports a blocked window',()=>{
+  const vm=require('node:vm');
+  const source=require('node:fs').readFileSync(require.resolve('../werkstattdb/app/static/qr-print'),'utf8');
+  let opened=0,printed='',closed=0,error='';
+  const context={URL,document:{baseURI:base,getElementById:()=>({value:'24',addEventListener(){}})},
+    window:{open(){opened++;return {document:{open(){},write(html){printed=html},close(){closed++}}}}},
+    toast(message){error=message}};
+  vm.createContext(context);
+  vm.runInContext(source,context);
+  context.printLocationLabels(rows.slice(0,25));
+  assert.equal(opened,1);
+  assert.equal(closed,1);
+  assert.equal((printed.match(/<section class="sheet">/g)||[]).length,2);
+  assert.equal((printed.match(/<article class="label">/g)||[]).length,25);
+  assert.equal(error,'');
+  context.window.open=()=>null;
+  context.printLocationLabels(rows);
+  assert.match(error,/Druckfenster blockiert/);
+  context.window.open=()=>{throw new Error('Sandbox')};
+  context.printLocationLabels(rows);
+  assert.match(error,/Druckfenster konnte nicht geöffnet werden/);
+});

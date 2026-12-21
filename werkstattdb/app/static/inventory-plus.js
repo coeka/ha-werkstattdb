@@ -36,7 +36,7 @@ async function refreshWarehouse(){
 ipEl('warehouse-refresh').onclick=refreshWarehouse;
 ipEl('warehouse-qr').onclick=()=>{
   const ids=[...document.querySelectorAll('[data-qr-id]:checked')].map(e=>Number(e.dataset.qrId));if(!ids.length)return toast('Etiketten auswählen.');
-  printLocationLabels(state.locations.filter(x=>ids.includes(x.id)));
+  requestLocationLabelPrint(state.locations.filter(x=>ids.includes(x.id)));
 };
 ipEl('suggest-run').onclick=async()=>{const root=ipEl('suggest-result');root.textContent='Suche …';try{const rows=await api('api/warehouse/suggestions?item_id='+ipNum('suggest-item'));root.replaceChildren();for(const r of rows)plusRow(root,r.full_path+' · '+(r.existing?'bereits vorhanden, ':'')+r.related+' verwandte Positionen');if(!rows.length)root.textContent='Keine belastbaren Vorschläge.'}catch(e){root.textContent=e.message}};
 function invalidateBatch(){batchRevision++;batchApproval=null;ipEl('warehouse-batch-result').replaceChildren()}

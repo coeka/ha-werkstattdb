@@ -44,6 +44,30 @@ class HttpInventory(unittest.TestCase):
                     self.assertEqual(call("api/stock",{"item_id":iid,"location_id":lid,"delta":12})[0],201)
                     self.assertEqual(call("api/locations/"+str(c["id"]))[1]["items"][0]["quantity"],12)
                     self.assertEqual(call("api/locations/resolve?token=tag5")[1]["items"][0]["full_path"],"Schrank 5 › Kiste 3")
+                    # Regression: the versioned print script must actually be served.
+                    base_url="http://127.0.0.1:"+str(http.server_port)+"/"
+                    with urlopen(base_url+"index.html") as res:
+                        html=res.read().decode()
+                    import re
+                    print_asset=re.search(r'src="\./(qr-print\.js\?v=\d+)"',html).group(1)
+                    with urlopen(base_url+print_asset) as res:
+                        self.assertEqual(res.status,200)
+                        self.assertEqual(res.headers.get_content_type(),"application/javascript")
+                        self.assertIn(b"function printLocationLabels",res.read())
+                    with urlopen(base_url+"sw.js") as res:
+                        shell=res.read().decode()
+                    self.assertIn(print_asset,shell)
+                    # Ensure every main HTML script is served as JavaScript and
+                    # is in the matching PWA shell, including versioned assets.
+                    for asset in re.findall(r'<script[^>]+src="\./([^"]+)"',html):
+                        with self.subTest(asset=asset):
+                            with urlopen(base_url+asset) as res:
+                                self.assertEqual(res.status,200)
+                                self.assertEqual(res.headers.get_content_type(),"application/javascript")
+                            self.assertIn('"./'+asset+'"',shell)
+                    with urlopen(base_url+"api/locations/"+str(lid)+"/qr.svg") as res:
+                        self.assertEqual(res.headers.get_content_type(),"image/svg+xml")
+                        self.assertIn(b"<svg",res.read())
                     self.assertEqual(call("api/search?q=M8")[1][0]["stock"],12)
                     self.assertEqual(call("api/stock/shopping")[1][0]["reorder"],18)
                     code,r=call("api/stock/correct",{"item_id":iid,"location_id":lid,"quantity":10,"expected":12,"confirmed":True});self.assertEqual(code,200)

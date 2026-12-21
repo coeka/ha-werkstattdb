@@ -1,5 +1,5 @@
-const CACHE = "werkstattdb-shell-v19";
-const SHELL = ["./", "./index.html", "./styles.css", "./qr-print.js?v=123", "./app.js?v=123", "./management.js?v=048", "./workshop.js?v=070", "./inventory-plus.js?v=123", "./smart.js?v=120", "./sync.js?v=122", "./price-import.js?v=122", "./visual-review.js?v=045", "./batch-import.js?v=122", "./manifest.webmanifest", "./icon.svg", "./html5-qrcode.min.js"];
+const CACHE = "werkstattdb-shell-v20";
+const SHELL = ["./", "./index.html", "./styles.css", "./qr-print.js?v=124", "./app.js?v=124", "./management.js?v=048", "./workshop.js?v=070", "./inventory-plus.js?v=124", "./smart.js?v=120", "./sync.js?v=122", "./price-import.js?v=122", "./visual-review.js?v=045", "./batch-import.js?v=122", "./manifest.webmanifest", "./icon.svg", "./html5-qrcode.min.js"];
 self.addEventListener("install", event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener("activate", event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('werkstattdb-shell-') && key !== CACHE).map(key => caches.delete(key)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", event => {

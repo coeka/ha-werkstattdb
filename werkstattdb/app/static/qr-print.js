@@ -51,11 +51,17 @@ window.addEventListener('load',()=>{
 function printLocationLabels(rows) {
   if(!rows.length)return toast('Keine Lagerorte zum Drucken.');
   const density=document.getElementById('qr-print-density')?.value||30;
-  const w=window.open('','_blank');
-  if(!w)return toast('Pop-ups erlauben.');
-  w.document.open();
-  w.document.write(qrPrintDocument(rows,density,document.baseURI));
-  w.document.close();
+  let w;
+  try {
+    w=window.open('','_blank');
+    if(!w)return toast('Druckfenster blockiert. Bitte Pop-ups erlauben.');
+    w.document.open();
+    w.document.write(qrPrintDocument(rows,density,document.baseURI));
+    w.document.close();
+  } catch(error) {
+    try{w?.close()}catch{}
+    toast('Druckfenster konnte nicht geöffnet werden. Bitte im Browser öffnen und erneut versuchen.');
+  }
 }
 if(typeof document!=='undefined'){
   const selectors=['qr-print-density','warehouse-qr-density'].map(id=>document.getElementById(id)).filter(Boolean);

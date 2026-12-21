@@ -1,5 +1,9 @@
 # Änderungsprotokoll
 
+## 1.2.4
+- Fehlende HTTP-Route für das QR-Druckmodul ergänzt. QR-Etiketten lassen sich wieder öffnen; A4-Formate 24/30 unverändert.
+- Verständliche Rückmeldung bei fehlendem Druckmodul oder blockiertem Druckfenster, aktualisierter App-Cache und HTTP-Regressionstest.
+
 ## 1.2.3
 - Kompakter DIN-A4-Druck für einzelne, ausgewählte und alle QR-Etiketten: 30 pro Seite (5 × 6), optional 24 (4 × 6).
 - Feste Millimetermaße, explizite Seitenumbrüche, QR-Ruhezone mit vier Modulen und Prüfung der Bildladefehler vor dem Drucken; bestehende QR-/NFC-Kennungen bleiben gültig.
