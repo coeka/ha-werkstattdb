@@ -13,7 +13,7 @@ try{
   const chrome=process.env.CHROME_BIN||'google-chrome';
   for(const density of [24,30]){
     for(const count of [density,density+1]){
-      const rows=Array.from({length:count},(_,i)=>({id:i+1,name:'Kiste '+i,full_path:'Werkstatt / Schrank 5 / Kiste '+i,qr_token:'WDB-'+String(i).padStart(3,'0')}));
+      const rows=Array.from({length:count},(_,i)=>({id:i+1,name:'Kiste '+i,full_path:'Werkstatt › Schrank 5 › Kiste '+i,qr_token:'WDB-'+String(i).padStart(3,'0')}));
       const html=qrPrintDocument(rows,density,'https://ha.example/').replace(/src="https:\/\/ha\.example\/api\/locations\/\d+\/qr\.svg"/g,'src="'+src+'"').replaceAll('window.print();','');
       const file=path.join(dir,'print.html'), pdf=path.join(dir,'print.pdf');
       fs.writeFileSync(file,html);

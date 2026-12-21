@@ -1,7 +1,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {qrPrintPages,qrPrintDocument}=require('../werkstattdb/app/static/qr-print');
-const rows=Array.from({length:61},(_,i)=>({id:i+1,name:'Kiste '+i,full_path:'Werkstatt / Schrank 5 / Kiste '+i,qr_token:'WDB-LOC-'+String(i).padStart(32,'0')}));
+const rows=Array.from({length:61},(_,i)=>({id:i+1,name:'Kiste '+i,full_path:'Werkstatt › Schrank 5 › Kiste '+i,qr_token:'WDB-LOC-'+String(i).padStart(32,'0')}));
 const base='https://ha.example/ingress/token/';
 test('30 labels per page by default',()=>{
   assert.deepEqual(qrPrintPages(rows).map(p=>p.length),[30,30,1]);
@@ -22,6 +22,7 @@ test('A4 physical dimensions, page breaks and all stable identifiers',()=>{
     assert.match(html,/grid-auto-rows:44mm/);
     assert.match(html,/\.sheet:last-child\{break-after:auto/);
     assert.match(html,/width:25mm;height:25mm/);
+    assert.ok(html.includes('<strong>Kiste 0</strong><span>Werkstatt › Schrank 5</span>'));
     assert.equal((html.match(/<article class="label">/g)||[]).length,rows.length);
     assert.equal((html.match(/<section class="sheet">/g)||[]).length,3);
     for(const row of rows){

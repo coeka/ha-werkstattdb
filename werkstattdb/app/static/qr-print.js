@@ -15,7 +15,8 @@ function qrPrintDocument(rows,density,baseURL) {
     const path=l.full_path||l.name||'';
     const src=new URL('api/locations/'+encodeURIComponent(String(l.id))+'/qr.svg',baseURL).href;
     const name=l.name||path;
-    const parent=path.endsWith(' / '+name)?path.slice(0,-(' / '+name).length):path===name?'':path;
+    const suffix=[' › ',' / '].map(separator=>separator+name).find(value=>path.endsWith(value));
+    const parent=suffix?path.slice(0,-suffix.length):path===name?'':path;
     return '<article class="label"><div class="location" title="'+e(path)+'">'+ '<strong>'+e(name)+'</strong><span>'+e(parent)+'</span></div><img src="'+e(src)+'" alt="QR-Code"><div class="token">'+e(l.qr_token)+'</div></article>';
   }).join('')+'</section>').join('');
   return `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>WerkstattDB – QR-Etiketten</title><style>
