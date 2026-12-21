@@ -46,3 +46,7 @@
 Für neue Artikel zusätzlich möglich: `"synonyme": "Schraube; Sechskantschraube"` (Text, maximal 1000 Zeichen) und `"eigenschaften": {"Länge": "30 mm", "Oberfläche": "verzinkt"}` (bis 40 kurze Textpaare). Nur bekannte Angaben verwenden. Vorhandene Stammdaten bleiben unverändert; abweichende Angaben werden in der Vorschau gemeldet. Die bisherigen Dateien und Import-IDs bleiben kompatibel.
 
 Ab 0.4.8 kann eine neu importierte Gruppe von Bestandsänderungen über den Bestandstab storniert werden, solange keine spätere Buchung ihre Positionen verändert hat. Stammdaten und angelegte Lagerorte bleiben bestehen. Die Import-ID bleibt auch nach dem Storno verbraucht.
+
+## Optionale Preise ab 1.2.2
+
+Erstinventurdateien können optionale Preisangaben je Artikel enthalten. Siehe [Preisimport und Bestandsbewertung](PRICE-IMPORT.md). Bereits importierte Inventurdateien nicht erneut einspielen; stattdessen den separaten Preisimport nutzen.

@@ -22,6 +22,7 @@ import backup_ops
 import smart_assistant
 import enrichment
 import sync_exchange
+import price_import
 import shutil
 import math, os
 from contextlib import closing
@@ -287,6 +288,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(VISUAL_REVIEW.inbox())
         if path=='/batch-import.js':
             return self.send_bytes((STATIC/'batch-import.js').read_bytes(),'application/javascript; charset=utf-8')
+        if path=='/price-import.js': return self.send_bytes((STATIC/'price-import.js').read_bytes(),'application/javascript; charset=utf-8')
         if path=='/sync.js': return self.send_bytes((STATIC/'sync.js').read_bytes(),'application/javascript; charset=utf-8')
         if path=='/smart.js': return self.send_bytes((STATIC/'smart.js').read_bytes(),'application/javascript; charset=utf-8')
         if path=='/inventory-plus.js': return self.send_bytes((STATIC/'inventory-plus.js').read_bytes(),'application/javascript; charset=utf-8')
@@ -387,7 +389,8 @@ class Handler(BaseHTTPRequestHandler):
                 paths=catalog_search.path_map(db)
                 docs=db.execute('SELECT * FROM item_documents WHERE item_id=? ORDER BY created_at DESC',(iid,)).fetchall()
                 moves=db.execute('SELECT sm.*,l.name location_name FROM stock_movements sm JOIN locations l ON l.id=sm.location_id WHERE item_id=? ORDER BY id DESC LIMIT 50',(iid,)).fetchall()
-                return self.send_json({'item':dict(item),'locations':[dict(x,full_path=paths.get(x['location_id'],'')) for x in locs],'documents':[dict(x) for x in docs],'movements':[dict(x) for x in moves]})
+                prices=price_import.history(db,iid,100)
+                return self.send_json({'prices':prices,'item':dict(item),'locations':[dict(x,full_path=paths.get(x['location_id'],'')) for x in locs],'documents':[dict(x) for x in docs],'movements':[dict(x) for x in moves]})
             m=re.fullmatch(r'/api/locations/(\d+)/qr\.svg',path)
             if m:
                 loc=db.execute('SELECT qr_token FROM locations WHERE id=?',(int(m.group(1)),)).fetchone()
@@ -454,6 +457,14 @@ class Handler(BaseHTTPRequestHandler):
             data=body(self)
             if not isinstance(data,dict): raise ValueError('JSON-Objekt erforderlich.')
             with connect() as db:
+                if path.startswith('/api/prices/'):
+                    if self.client_address[0]!='172.30.32.2':return self.send_json({'error':'Preisimport nur über Home Assistant Ingress.'},403)
+                    if path=='/api/prices/preview':
+                        db.execute('BEGIN')
+                        return self.send_json(price_import.review(db,data['data']))
+                    if path=='/api/prices/commit':
+                        r=price_import.review(db,data['data'],True,data.get('approval'),data.get('confirmed'));db.commit();return self.send_json(r)
+                    raise ValueError('Unbekannte Preisimportaktion.')
                 if path.startswith('/api/sync/'):
                     if self.client_address[0]!='172.30.32.2':return self.send_json({'error':'Datenaustausch nur über Home Assistant Ingress.'},403)
                     if path=='/api/sync/preview':return self.send_json(sync_exchange.review(db,data['changes']))

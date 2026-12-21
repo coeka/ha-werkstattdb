@@ -4,7 +4,7 @@ import hmac
 from collections import defaultdict
 from datetime import date,timedelta
 from decimal import Decimal, ROUND_CEILING
-import stock_ops, catalog_search, workshop
+import stock_ops, catalog_search, workshop, price_import
 
 fetch=workshop.fetch
 number=workshop.numeric
@@ -179,7 +179,10 @@ def purchasing(db):
         def packages(o):return int((Decimal(str(need))/Decimal(str(o["pack_qty"]))).to_integral_value(rounding=ROUND_CEILING))
         best=min(available,key=lambda o:packages(o)*o["pack_price"]) if available else None
         shopping.append(dict(item_id=i["id"],name=i["name"],unit=i["unit"],need=need,pending=pending,supplier=best["supplier"] if best else i["supplier"],supplier_id=best["supplier_id"] if best else i["supplier_id"],offer_id=best["id"] if best else None,packages=packages(best) if best else None,order_quantity=packages(best)*best["pack_qty"] if best else need,estimated=round(packages(best)*best["pack_price"],2) if best else None))
-    return dict(offers=offers,orders=orders,shopping=shopping,prices=fetch(db,"SELECT p.*,i.name,s.name supplier FROM price_history p JOIN items i ON i.id=p.item_id JOIN suppliers s ON s.id=p.supplier_id ORDER BY p.id DESC LIMIT 300"))
+    legacy=fetch(db,"SELECT p.*,i.name,s.name supplier FROM price_history p JOIN items i ON i.id=p.item_id JOIN suppliers s ON s.id=p.supplier_id ORDER BY p.id DESC LIMIT 300")
+    imported=price_import.history(db,limit=300)
+    prices=sorted(legacy+[dict(p,source={'einkauf':'Historischer Einkauf','schaetzung':'Schätzwert','angebot':'Historisches Angebot'}[p['kind']]+' · '+p['source']) for p in imported],key=lambda p:p['created_at'],reverse=True)[:300]
+    return dict(offers=offers,orders=orders,shopping=shopping,prices=prices)
 
 def buy_action(db,action,d):
     if d.get("confirmed") is not True:raise ValueError("Aktion bestätigen.")
@@ -242,19 +245,11 @@ def receipt_suggestions(db,text):
 def statistics(db,days=90):
     if not 1<=days<=3650:raise ValueError("Zeitraum 1 bis 3650 Tage.")
     since=(date.today()-timedelta(days=days)).isoformat()
-    items=catalog_search.catalog(db);latest={}
-    for p in fetch(db,"SELECT * FROM price_history ORDER BY id DESC"):
-        # A recorded purchase price takes priority over an offer; newest of each class.
-        key=(p["item_id"],p["source"]=="Wareneingang")
-        latest.setdefault(key,p)
-    value=0;priced=0;unknown=0;units=defaultdict(float);types=defaultdict(int)
+    items=catalog_search.catalog(db)
+    values=price_import.valuation(items,fetch(db,"SELECT * FROM price_history"),price_import.history(db))
+    units=defaultdict(float);types=defaultdict(int)
     for i in items:
         types[i["item_type"]]+=1;units[i["unit"]]+=i["stock"]
-        if i["stock"]<=0:continue
-        p=latest.get((i["id"],True)) or latest.get((i["id"],False))
-        if p and p["unit"]==i["unit"] and p["pack_qty"]>0:
-            value+=i["stock"]*p["pack_price"]/p["pack_qty"];priced+=1
-        else:unknown+=1
     # Net outward movements excluding transfers, corrections, loans, restpieces and reversals;
     # general stock withdrawals need not mean actual material consumption.
     usage=fetch(db,"""SELECT COALESCE(m.unit_snapshot,i.unit) unit,SUM(-m.delta) quantity FROM stock_movements m
@@ -267,4 +262,4 @@ def statistics(db,days=90):
         AND i.created_at<? AND NOT EXISTS(SELECT 1 FROM stock_movements m WHERE m.item_id=i.id AND m.created_at>=?) GROUP BY i.id ORDER BY i.name LIMIT 200""",(since,since))
     loans=fetch(db,"SELECT i.id,i.name,COUNT(*) loans FROM loans l JOIN items i ON i.id=l.item_id WHERE l.created_at>=? GROUP BY i.id ORDER BY loans DESC,i.name LIMIT 15",(since,))
     expenses=db.execute("SELECT COALESCE(SUM(r.quantity/l.pack_qty*l.pack_price),0) FROM purchase_receipts r JOIN purchase_lines l ON l.id=r.line_id WHERE r.created_at>=?",(since,)).fetchone()[0]
-    return dict(days=days,since=since,articles=len(items),stock_value=round(value,2),priced_articles=priced,unpriced_articles=unknown,units=dict(units),types=dict(types),withdrawals=usage,top=top,unused=unused,loans=loans,purchase_cost=round(expenses,2))
+    return dict(days=days,since=since,articles=len(items),**values,units=dict(units),types=dict(types),withdrawals=usage,top=top,unused=unused,loans=loans,purchase_cost=round(expenses,2))

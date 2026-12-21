@@ -89,6 +89,7 @@ class HttpInventory(unittest.TestCase):
                     self.assertEqual(call("api/statistics?days=90")[1]["purchase_cost"],10)
 
                     self.assertEqual(call("api/sync/export")[0],403)
+                    self.assertEqual(call("api/prices/preview",{"data":{}})[0],403)
                     self.assertEqual(call("api/sync/preview",{"changes":{}})[0],403)
                     trusted_ingress=True
                     code,snap=call("api/sync/export");self.assertEqual(code,200)
@@ -99,6 +100,12 @@ class HttpInventory(unittest.TestCase):
                     self.assertEqual(call("api/sync/commit",{"changes":changes,"approval":preview["approval"],"confirmed":True})[0],200)
                     self.assertEqual(call("api/sync/preview",{"changes":changes})[0],400)
                     self.assertEqual(call("api/sync/history")[1][0]["event_count"],1)
+                    prices={"format":"werkstattdb-preise-v1","import_id":str(uuid.uuid4()),"artikel":[{"name":"Schrauben M8 x 30","einheit":"Stück","item_key":ik,"einkaufspreis":1.5,"lieferant":"Altbestand","kaufdatum":"2020-01-01"}]}
+                    code,preview=call("api/prices/preview",{"data":prices});self.assertEqual(code,200)
+                    self.assertEqual(call("api/prices/commit",{"data":prices,"approval":preview["approval"],"confirmed":True})[0],200)
+                    self.assertEqual(call("api/prices/preview",{"data":prices})[0],400)
+                    self.assertEqual(call("api/items/"+str(iid))[1]["prices"][0]["pack_price"],1.5)
+                    self.assertEqual(call("api/statistics?days=90")[1]["purchase_cost"],10)
                     trusted_ingress=False
                     with urlopen("http://127.0.0.1:"+str(http.server_port)+"/sync.js") as r:self.assertIn(b"sync-preview",r.read())
                     with urlopen("http://127.0.0.1:"+str(http.server_port)+"/management.js") as r:
