@@ -230,3 +230,7 @@ Siehe [Anleitung zu Lager, Einkauf, Sicherungen und Statistik](../docs/WAREHOUSE
 ## Preis-Massenimport (1.2.2)
 
 [Anleitung](../docs/PRICE-IMPORT.md)
+
+## QR-Etikettendruck (1.2.3)
+
+Unter **Lagerorte → QR-Etiketten** oder **Lagerplanung → Belegung & Etiketten** stehen 30 Etiketten pro DIN-A4-Seite (5 × 6, Standard) oder 24 (4 × 6, mehr Platz für lange Namen) zur Auswahl. Die Auswahl gilt auch für einzelne Etiketten. Im Druckdialog DIN A4, Hochformat, 100 % Skalierung und keine Kopf-/Fußzeilen einstellen. Die QR-Codes sind ca. 25 mm breit inklusive Ruhezone; bei sehr langen Lagerortpfaden kann die Beschriftung gekürzt sein, die QR-Kennung bleibt unverändert. Vor einem größeren Druckauftrag ein Testblatt drucken und scannen.

@@ -395,7 +395,7 @@ class Handler(BaseHTTPRequestHandler):
             if m:
                 loc=db.execute('SELECT qr_token FROM locations WHERE id=?',(int(m.group(1)),)).fetchone()
                 if not loc: return self.send_json({'error':'Lagerort nicht gefunden'},404)
-                out=BytesIO(); qrcode.make(loc['qr_token'],image_factory=SvgPathImage,box_size=8,border=3).save(out)
+                out=BytesIO(); qrcode.make(loc['qr_token'],image_factory=SvgPathImage,box_size=8,border=4).save(out)
                 return self.send_bytes(out.getvalue(),'image/svg+xml; charset=utf-8')
             m=re.fullmatch(r'/api/locations/(\d+)',path)
             if m:

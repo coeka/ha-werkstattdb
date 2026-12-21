@@ -36,9 +36,7 @@ async function refreshWarehouse(){
 ipEl('warehouse-refresh').onclick=refreshWarehouse;
 ipEl('warehouse-qr').onclick=()=>{
   const ids=[...document.querySelectorAll('[data-qr-id]:checked')].map(e=>Number(e.dataset.qrId));if(!ids.length)return toast('Etiketten auswählen.');
-  const w=window.open('','_blank');if(!w)return toast('Pop-up erlauben.');
-  const rows=state.locations.filter(x=>ids.includes(x.id));
-  w.document.write('<html><meta charset="utf-8"><title>WerkstattDB – Etiketten</title><style>body{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;font:14px Arial}article{text-align:center;border:1px solid #ddd;padding:8px;break-inside:avoid}img{width:125px;display:block;margin:auto}</style>'+rows.map(l=>'<article><b>'+esc(l.full_path)+'</b><img src="'+esc(new URL('api/locations/'+l.id+'/qr.svg',document.baseURI).href)+'"><small>'+esc(l.qr_token)+'</small></article>').join('')+'<script>window.onload=()=>window.print()<\/script></html>');w.document.close();
+  printLocationLabels(state.locations.filter(x=>ids.includes(x.id)));
 };
 ipEl('suggest-run').onclick=async()=>{const root=ipEl('suggest-result');root.textContent='Suche …';try{const rows=await api('api/warehouse/suggestions?item_id='+ipNum('suggest-item'));root.replaceChildren();for(const r of rows)plusRow(root,r.full_path+' · '+(r.existing?'bereits vorhanden, ':'')+r.related+' verwandte Positionen');if(!rows.length)root.textContent='Keine belastbaren Vorschläge.'}catch(e){root.textContent=e.message}};
 function invalidateBatch(){batchRevision++;batchApproval=null;ipEl('warehouse-batch-result').replaceChildren()}

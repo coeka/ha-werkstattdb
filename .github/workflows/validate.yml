@@ -49,8 +49,15 @@ jobs:
         run: python assist-test/test_sync.py
       - name: Test mass price import and valuation
         run: python assist-test/test_price_import.py
+      - name: Test compact A4 QR label layout
+        run: node --test assist-test/test_qr_print.js
+      - name: Verify actual A4 pagination in Chromium
+        run: |
+          command -v pdfinfo >/dev/null || (sudo apt-get update && sudo apt-get install -y poppler-utils)
+          node assist-test/test_qr_print_browser.js
       - name: Check JavaScript syntax
         run: |
+          node --check werkstattdb/app/static/qr-print.js
           node --check werkstattdb/app/static/app.js
           node --check werkstattdb/app/static/apple-test.js
           node --check werkstattdb/app/static/visual-review.js
